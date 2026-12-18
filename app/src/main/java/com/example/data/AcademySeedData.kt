@@ -2,6 +2,7 @@ package com.example.data
 
 object AcademySeedData {
     val starterQuestions: List<AcademyQuestion> = listOf(
+        // --- QUR'AN & TAJWEED (5) ---
         AcademyQuestion(
             id = "seed_quran_1",
             topic = AcademyTopic.QURAN.name,
@@ -36,6 +37,30 @@ object AcademySeedData {
             difficulty = "BEGINNER"
         ),
         AcademyQuestion(
+            id = "seed_quran_4",
+            topic = AcademyTopic.QURAN.name,
+            questionType = "MCQ",
+            prompt = "Which verse of the Qur'an is known as 'Ayat al-Kursi' (The Verse of the Throne) and brings protection when recited after Salah and before sleep?",
+            options = listOf("Surah Al-Baqarah 2:255", "Surah Al-Imran 3:18", "Surah An-Nur 24:35", "Surah Al-Hashr 59:22"),
+            correctIndex = 0L,
+            explanation = "Ayat al-Kursi is verse 255 of Surah Al-Baqarah and highlights Allah's absolute sovereignty, knowledge, and eternal watchfulness.",
+            reference = "Sahih Muslim 810",
+            difficulty = "BEGINNER"
+        ),
+        AcademyQuestion(
+            id = "seed_quran_5",
+            topic = AcademyTopic.QURAN.name,
+            questionType = "MCQ",
+            prompt = "Which Surah is recommended to be recited every Friday (Jumu'ah) as a source of spiritual light between the two Fridays?",
+            options = listOf("Surah Al-Mulk", "Surah Al-Kahf", "Surah Ar-Rahman", "Surah Al-Waqiah"),
+            correctIndex = 1L,
+            explanation = "Reciting Surah Al-Kahf on Friday illuminates the believer with guidance and remembrance until the next Jumu'ah.",
+            reference = "Al-Mustadrak 3392",
+            difficulty = "BEGINNER"
+        ),
+
+        // --- FIQH & WORSHIP (5) ---
+        AcademyQuestion(
             id = "seed_fiqh_1",
             topic = AcademyTopic.FIQH.name,
             questionType = "MCQ",
@@ -58,6 +83,51 @@ object AcademySeedData {
             difficulty = "BEGINNER"
         ),
         AcademyQuestion(
+            id = "seed_fiqh_3",
+            topic = AcademyTopic.FIQH.name,
+            questionType = "MCQ",
+            prompt = "During Wudu (ablution), which four acts are obligatory pillars mentioned explicitly in Surah Al-Ma'idah (5:6)?",
+            options = listOf(
+                "Rinsing mouth, nose, ears, and neck",
+                "Washing face, washing arms to elbows, wiping head, and washing feet to ankles",
+                "Using Miswak, making dua, and drying with a towel",
+                "Praying two rak'ahs immediately afterward"
+            ),
+            correctIndex = 1L,
+            explanation = "Surah Al-Ma'idah (5:6) specifies washing the face, arms up to the elbows, wiping the head, and washing the feet up to the ankles.",
+            reference = "Surah Al-Ma'idah 5:6",
+            difficulty = "INTERMEDIATE"
+        ),
+        AcademyQuestion(
+            id = "seed_fiqh_4",
+            topic = AcademyTopic.FIQH.name,
+            questionType = "MCQ",
+            prompt = "What is the Sunnah prayer consisting of 2 or more units performed during the last third of the night after waking from sleep?",
+            options = listOf("Duha", "Tahajjud", "Istisqa", "Kusuf"),
+            correctIndex = 1L,
+            explanation = "Tahajjud is the beloved night prayer offered in stillness when supplications are especially answered.",
+            reference = "Sahih al-Bukhari 1145",
+            difficulty = "BEGINNER"
+        ),
+        AcademyQuestion(
+            id = "seed_fiqh_5",
+            topic = AcademyTopic.FIQH.name,
+            questionType = "MCQ",
+            prompt = "When entering a masjid, which foot should a Muslim step in with first and what should they recite?",
+            options = listOf(
+                "Left foot with Bismillah only",
+                "Right foot, asking Allah to open the doors of His mercy",
+                "Either foot silently without dua",
+                "Right foot with Istighfar only"
+            ),
+            correctIndex = 1L,
+            explanation = "The Sunnah when entering the mosque is to step in with the right foot and say: 'Allahumma iftah li abwaba rahmatik' (O Allah, open for me the gates of Your mercy).",
+            reference = "Sahih Muslim 713",
+            difficulty = "BEGINNER"
+        ),
+
+        // --- SEERAH & HISTORY (5) ---
+        AcademyQuestion(
             id = "seed_seerah_1",
             topic = AcademyTopic.SEERAH.name,
             questionType = "MCQ",
@@ -68,6 +138,52 @@ object AcademySeedData {
             reference = "Classical Seerah",
             difficulty = "BEGINNER"
         ),
+        AcademyQuestion(
+            id = "seed_seerah_2",
+            topic = AcademyTopic.SEERAH.name,
+            questionType = "MCQ",
+            prompt = "What was the very first institution the Prophet Muhammad (peace be upon him) established upon arriving in Madinah?",
+            options = listOf("A marketplace", "A masjid (Masjid Quba & Masjid an-Nabawi)", "A treasury building", "A defensive wall"),
+            correctIndex = 1L,
+            explanation = "Building the masjid was the Prophet's first priority in Madinah, anchoring worship, brotherhood, education, and community care.",
+            reference = "Sirah Ibn Hisham",
+            difficulty = "BEGINNER"
+        ),
+        AcademyQuestion(
+            id = "seed_seerah_3",
+            topic = AcademyTopic.SEERAH.name,
+            questionType = "MCQ",
+            prompt = "Who was the first caller to prayer (Mu'adhdhin) in Islam, known for his steadfastness in Makkah and his resonant Adhan in Madinah?",
+            options = listOf("Salman al-Farsi", "Bilal ibn Rabah", "Mus'ab ibn Umayr", "Zayd ibn Harithah"),
+            correctIndex = 1L,
+            explanation = "Bilal ibn Rabah (may Allah be pleased with him) was appointed by the Prophet as the first Mu'adhdhin, symbolizing dignity and brotherhood regardless of background.",
+            reference = "Sahih al-Bukhari 604",
+            difficulty = "BEGINNER"
+        ),
+        AcademyQuestion(
+            id = "seed_seerah_4",
+            topic = AcademyTopic.SEERAH.name,
+            questionType = "MCQ",
+            prompt = "Which treaty in 6 AH was described by the Qur'an as a 'Clear Victory' (Fathun Mubin) because it opened doors for peaceful Da'wah?",
+            options = listOf("Treaty of Hudaybiyyah", "Constitution of Madinah", "Pledge of Aqabah", "Truce of Tabuk"),
+            correctIndex = 0L,
+            explanation = "Though seemingly modest at first, the Treaty of Hudaybiyyah brought peace and allowed Islam to spread rapidly across Arabia.",
+            reference = "Surah Al-Fath 48:1",
+            difficulty = "INTERMEDIATE"
+        ),
+        AcademyQuestion(
+            id = "seed_seerah_5",
+            topic = AcademyTopic.SEERAH.name,
+            questionType = "MCQ",
+            prompt = "Who accompanied the Prophet (peace be upon him) during the Hijrah journey and hid with him in the Cave of Thawr?",
+            options = listOf("Umar ibn al-Khattab", "Abu Bakr as-Siddiq", "Hamzah ibn Abd al-Muttalib", "Ja'far ibn Abi Talib"),
+            correctIndex = 1L,
+            explanation = "Abu Bakr as-Siddiq (may Allah be pleased with him) accompanied the Prophet in the Cave of Thawr, mentioned in Surah At-Tawbah 9:40: 'Do not grieve; indeed Allah is with us.'",
+            reference = "Surah At-Tawbah 9:40",
+            difficulty = "BEGINNER"
+        ),
+
+        // --- ZAKAT & CHARITY (5) ---
         AcademyQuestion(
             id = "seed_zakat_1",
             topic = AcademyTopic.ZAKAT.name,
@@ -95,6 +211,51 @@ object AcademySeedData {
             reference = "Sunan Abu Dawud 1609",
             difficulty = "BEGINNER"
         ),
+        AcademyQuestion(
+            id = "seed_zakat_3",
+            topic = AcademyTopic.ZAKAT.name,
+            questionType = "MCQ",
+            prompt = "How many categories of Zakat recipients are specified by Allah in Surah At-Tawbah (9:60)?",
+            options = listOf("Four", "Six", "Eight", "Ten"),
+            correctIndex = 2L,
+            explanation = "Surah At-Tawbah (9:60) outlines eight rightful categories including the poor, the needy, Zakat administrators, those in debt, and travelers in need.",
+            reference = "Surah At-Tawbah 9:60",
+            difficulty = "INTERMEDIATE"
+        ),
+        AcademyQuestion(
+            id = "seed_zakat_4",
+            topic = AcademyTopic.ZAKAT.name,
+            questionType = "MCQ",
+            prompt = "What is 'Sadaqah Jariyah' (Ongoing Charity)?",
+            options = listOf(
+                "Charity given only during Ramadan",
+                "A lasting charitable act whose benefit continues after a person's lifetime, like a water well or Qur'an education",
+                "Tax paid on agricultural crops only",
+                "A refundable community loan"
+            ),
+            correctIndex = 1L,
+            explanation = "The Prophet taught that ongoing charity, beneficial knowledge, and righteous children praying for their parents continue bringing reward even after death.",
+            reference = "Sahih Muslim 1631",
+            difficulty = "BEGINNER"
+        ),
+        AcademyQuestion(
+            id = "seed_zakat_5",
+            topic = AcademyTopic.ZAKAT.name,
+            questionType = "MCQ",
+            prompt = "In classical Fiqh, which two precious metals establish the Nisab threshold for cash and savings?",
+            options = listOf(
+                "Gold (85g) or Silver (595g)",
+                "Platinum (50g) or Copper (1kg)",
+                "Diamonds or Pearls",
+                "Bronze or Iron"
+            ),
+            correctIndex = 0L,
+            explanation = "Nisab is benchmarked to 85 grams of gold or 595 grams of silver; scholars often recommend using the silver threshold to benefit more needy families.",
+            reference = "Baitul Mal Zakat Standard",
+            difficulty = "INTERMEDIATE"
+        ),
+
+        // --- REAL-LIFE SCENARIOS (5) ---
         AcademyQuestion(
             id = "seed_scenario_1",
             topic = AcademyTopic.SCENARIO.name,
@@ -142,6 +303,38 @@ object AcademySeedData {
             explanation = "Subtract immediate short-term liabilities ($2,000) from eligible assets ($10,000), leaving $8,000 net zakatable wealth. 2.5% of $8,000 = $200.",
             reference = "Baitul Mal Fiqh Guide",
             difficulty = "INTERMEDIATE"
+        ),
+        AcademyQuestion(
+            id = "seed_scenario_4",
+            topic = AcademyTopic.SCENARIO.name,
+            questionType = "SCENARIO",
+            prompt = "Scenario: A young student visiting Madarassatu L-Ummah feels shy because they still struggle to pronounce Arabic letters fluently during circle recitation. How should you encourage them?",
+            options = listOf(
+                "Correct every pause sharply in front of everyone",
+                "Remind them of the Hadith that one who struggles while reciting the Qur'an receives double the reward",
+                "Tell them to sit quietly and only listen for a year",
+                "Skip their turn so the class finishes faster"
+            ),
+            correctIndex = 1L,
+            explanation = "The Prophet (peace be upon him) assured us that the one who recites the Qur'an with difficulty yet perseveres earns a double reward.",
+            reference = "Sahih Muslim 798",
+            difficulty = "BEGINNER"
+        ),
+        AcademyQuestion(
+            id = "seed_scenario_5",
+            topic = AcademyTopic.SCENARIO.name,
+            questionType = "SCENARIO",
+            prompt = "Scenario: You see a family friend privately struggling with medical bills and unsure whether to approach Baitul Mal. What is the most dignified way to help?",
+            options = listOf(
+                "Announce their financial situation during Friday announcements",
+                "Privately connect them with Masjidul Umar's confidential Care & Baitul Mal support desk while protecting their privacy",
+                "Post their phone number in the community feed",
+                "Wait until Ramadan before mentioning it"
+            ),
+            correctIndex = 1L,
+            explanation = "Honoring a believer's dignity and concealing hardship while connecting them to trustworthy Baitul Mal assistance is true Islamic brotherhood.",
+            reference = "Sahih Muslim 2699",
+            difficulty = "BEGINNER"
         )
     )
 }

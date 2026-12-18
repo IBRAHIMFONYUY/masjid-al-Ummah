@@ -52,6 +52,9 @@ class MasjidRepository(private val db: FirebaseFirestore) {
     @Volatile
     var hasApprovedAdminRecord: Boolean = false
 
+    @Volatile
+    var currentMemberRole: MemberRole = MemberRole.MEMBER
+
     private fun isCurrentUserAdmin(): Boolean {
         val user = auth.currentUser ?: return false
         return isVerifiedAdminEmail(user.email, user.isEmailVerified) || hasApprovedAdminRecord
@@ -115,9 +118,11 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         content: String,
         category: FeedCategory,
         authorName: String,
+        authorRole: MemberRole = currentMemberRole,
         mediaType: FeedMediaType = FeedMediaType.NONE,
         mediaUrl: String = "",
-        imageBase64: String = ""
+        imageBase64: String = "",
+        videoBase64: String = ""
     ): Result<Unit> {
         var path = "feedPosts"
         return try {
@@ -127,14 +132,25 @@ class MasjidRepository(private val db: FirebaseFirestore) {
 
             val cleanUrl = mediaUrl.trim().take(600)
             val cleanBase64 = imageBase64.trim()
+            val cleanVideoBase64 = videoBase64.trim()
             if (cleanBase64.length > 200_000) {
                 return Result.failure(IllegalArgumentException("Image is too large. Please pick a smaller photo."))
             }
+            if (cleanVideoBase64.length > 480_000) {
+                return Result.failure(IllegalArgumentException("Video clip is too large for inline upload. Use a shorter clip or paste a link."))
+            }
 
             val resolvedMediaType = when {
+                cleanVideoBase64.isNotEmpty() -> FeedMediaType.VIDEO
                 cleanBase64.isNotEmpty() -> FeedMediaType.IMAGE
                 mediaType != FeedMediaType.NONE && cleanUrl.isNotEmpty() -> mediaType
                 else -> FeedMediaType.NONE
+            }
+
+            val resolvedAuthorRole = when {
+                isCurrentUserAdmin() -> MemberRole.ADMIN.name
+                authorRole == MemberRole.ADMIN -> MemberRole.MEMBER.name
+                else -> authorRole.name
             }
 
             val docRef = db.collection("feedPosts").document()
@@ -142,13 +158,14 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             val payload = mapOf<String, Any?>(
                 "authorId" to uid,
                 "authorName" to authorName.trim().take(80).ifEmpty { "Community Member" },
-                "authorRole" to if (isCurrentUserAdmin()) "ADMIN" else "MEMBER",
+                "authorRole" to resolvedAuthorRole,
                 "category" to category.name,
                 "title" to title.trim().take(120).ifEmpty { null },
                 "content" to cleanContent,
                 "mediaType" to resolvedMediaType.name,
                 "mediaUrl" to cleanUrl.ifEmpty { null },
                 "imageBase64" to cleanBase64.ifEmpty { null },
+                "videoBase64" to cleanVideoBase64.ifEmpty { null },
                 "likeCount" to 0L,
                 "commentCount" to 0L,
                 "shareCount" to 0L,
@@ -163,6 +180,59 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateFeedPost(
+        postId: String,
+        title: String,
+        content: String,
+        category: FeedCategory,
+        mediaType: FeedMediaType,
+        mediaUrl: String,
+        imageBase64: String,
+        videoBase64: String
+    ): Result<Unit> {
+        val path = "feedPosts/$postId"
+        return try {
+            requireUserId()
+            val cleanContent = content.trim()
+            require(cleanContent.length in 5..2000) { "Post content must be 5–2000 characters." }
+
+            val cleanUrl = mediaUrl.trim().take(600)
+            val cleanImageBase64 = imageBase64.trim()
+            val cleanVideoBase64 = videoBase64.trim()
+            if (cleanImageBase64.length > 200_000) {
+                return Result.failure(IllegalArgumentException("Image is too large. Please pick a smaller photo."))
+            }
+            if (cleanVideoBase64.length > 480_000) {
+                return Result.failure(IllegalArgumentException("Video clip is too large for inline upload. Use a shorter clip or paste a link."))
+            }
+
+            val resolvedMediaType = when {
+                cleanVideoBase64.isNotEmpty() -> FeedMediaType.VIDEO
+                cleanImageBase64.isNotEmpty() -> FeedMediaType.IMAGE
+                mediaType != FeedMediaType.NONE && cleanUrl.isNotEmpty() -> mediaType
+                else -> FeedMediaType.NONE
+            }
+
+            val updates = mapOf<String, Any>(
+                "title" to (title.trim().take(120).ifEmpty { null } ?: FieldValue.delete()),
+                "content" to cleanContent,
+                "category" to category.name,
+                "mediaType" to resolvedMediaType.name,
+                "mediaUrl" to (cleanUrl.ifEmpty { null } ?: FieldValue.delete()),
+                "imageBase64" to (cleanImageBase64.ifEmpty { null } ?: FieldValue.delete()),
+                "videoBase64" to (cleanVideoBase64.ifEmpty { null } ?: FieldValue.delete()),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("feedPosts").document(postId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
@@ -514,6 +584,21 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun deletePostReport(reportId: String): Result<Unit> {
+        val path = "postReports/$reportId"
+        return try {
+            requireUserId()
+            require(reportId.isNotBlank()) { "Invalid report ID." }
+            db.collection("postReports").document(reportId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Payment Settings (Admin-configured Accounts & USSD Instructions) ---
 
     fun observePaymentSettings(): Flow<PaymentSettings> = flow {
@@ -629,12 +714,16 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    fun observeInternalNotices(): Flow<List<InternalNotice>> = flow {
+    fun observeInternalNotices(role: MemberRole = currentMemberRole): Flow<List<InternalNotice>> = flow {
         val uid = requireUserId()
-        val query = if (isCurrentUserAdmin()) {
-            db.collection("internalNotices")
-        } else {
-            db.collection("internalNotices").whereEqualTo("audience", "ALL_MEMBERS")
+        val effectiveRole = if (isCurrentUserAdmin()) MemberRole.ADMIN else role
+        val query = when {
+            effectiveRole == MemberRole.ADMIN -> db.collection("internalNotices")
+            effectiveRole.canAccessLeadershipNotices -> db.collection("internalNotices")
+                .whereIn("audience", listOf("ALL_MEMBERS", "VOLUNTEERS", "LEADERSHIP"))
+            effectiveRole.canAccessVolunteerNotices -> db.collection("internalNotices")
+                .whereIn("audience", listOf("ALL_MEMBERS", "VOLUNTEERS"))
+            else -> db.collection("internalNotices").whereEqualTo("audience", "ALL_MEMBERS")
         }
         emitAll(
             query.snapshots()
@@ -862,6 +951,20 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            if (newRole == MemberRole.ADMIN) {
+                db.collection("admins").document(targetUserId)
+                    .set(
+                        mapOf(
+                            "uid" to targetUserId,
+                            "title" to "Mosque Admin",
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+            } else {
+                runCatching {
+                    db.collection("admins").document(targetUserId).delete().await()
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1415,6 +1518,24 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun deleteAttendance(attendanceId: String): Result<Unit> {
+        var path = "users/attendance/$attendanceId"
+        return try {
+            val uid = requireUserId()
+            require(attendanceId.isNotBlank()) { "Invalid attendance ID." }
+            val docRef = db.collection("users").document(uid)
+                .collection("attendance").document(attendanceId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun postInternalNotice(
         title: String,
         body: String,
@@ -1445,6 +1566,21 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteInternalNotice(noticeId: String): Result<Unit> {
+        val path = "internalNotices/$noticeId"
+        return try {
+            requireUserId()
+            require(noticeId.isNotBlank()) { "Invalid notice ID." }
+            db.collection("internalNotices").document(noticeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -1559,6 +1695,21 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteDonation(donationId: String): Result<Unit> {
+        val path = "donations/$donationId"
+        return try {
+            requireUserId()
+            require(donationId.isNotBlank()) { "Invalid donation ID." }
+            db.collection("donations").document(donationId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -1904,7 +2055,7 @@ class MasjidRepository(private val db: FirebaseFirestore) {
 
     fun observeAllDonationsForAdmin(): Flow<List<DonationRecord>> = flow {
         val uid = requireUserId()
-        if (!isCurrentUserAdmin()) {
+        if (!isCurrentUserAdmin() && !currentMemberRole.canReviewFinance) {
             emit(emptyList())
             return@flow
         }
@@ -1967,6 +2118,25 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteServiceRequest(targetUserId: String, requestId: String): Result<Unit> {
+        var path = "users/$targetUserId/serviceRequests/$requestId"
+        return try {
+            val currentUid = requireUserId()
+            val ownerUid = targetUserId.ifBlank { currentUid }
+            require(requestId.isNotBlank()) { "Invalid request ID." }
+            val docRef = db.collection("users").document(ownerUid)
+                .collection("serviceRequests").document(requestId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -2149,13 +2319,29 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun deleteAdminRequest(targetUid: String): Result<Unit> {
+        val path = "adminRequests/$targetUid"
+        return try {
+            requireUserId()
+            require(targetUid.isNotBlank()) { "Invalid applicant UID." }
+            db.collection("adminRequests").document(targetUid).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- FCM Push Token Registry ---
 
     suspend fun upsertFcmToken(
         deviceId: String,
         token: String,
         feedAlertsEnabled: Boolean,
-        isAdmin: Boolean
+        isAdmin: Boolean,
+        role: MemberRole = currentMemberRole
     ): Result<Unit> {
         val uid = auth.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Please sign in to enable push alerts."))
@@ -2163,6 +2349,7 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         val path = "users/$uid/fcmTokens/$safeDeviceId"
         return try {
             val effectiveAdminFlag = isAdmin && isCurrentUserAdmin()
+            val effectiveRole = if (effectiveAdminFlag) MemberRole.ADMIN else role
             db.collection("users").document(uid)
                 .collection("fcmTokens").document(safeDeviceId)
                 .set(
@@ -2172,6 +2359,7 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                         "platform" to "ANDROID",
                         "feedAlertsEnabled" to feedAlertsEnabled,
                         "isAdmin" to effectiveAdminFlag,
+                        "role" to effectiveRole.name,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()

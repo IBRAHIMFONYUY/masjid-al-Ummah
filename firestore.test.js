@@ -970,3 +970,182 @@ test("Feed post reports and FCM device tokens enforce moderation and privilege b
   );
 });
 
+test("Authors can edit own feed posts with videoBase64 and roles grant scoped Educator/Treasurer/Volunteer privileges", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const educatorUid = "educator_uid_1";
+  const treasurerUid = "treasurer_uid_1";
+  const educatorDb = testEnv.authenticatedContext(educatorUid).firestore();
+  const treasurerDb = testEnv.authenticatedContext(treasurerUid).firestore();
+  const adminDb = testEnv
+    .authenticatedContext(ADMIN_UID, {
+      email: ADMIN_EMAIL,
+      email_verified: true,
+    })
+    .firestore();
+  const now = new Date(Date.now() - 2000);
+
+  // Setup user profiles with specific roles assigned by Admin
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      displayName: "Amina Volunteer",
+      role: "MEMBER",
+      householdSize: 2,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    educatorDb.collection("users").doc(educatorUid).set({
+      userId: educatorUid,
+      displayName: "Ustadh Educator",
+      role: "MEMBER",
+      householdSize: 3,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    treasurerDb.collection("users").doc(treasurerUid).set({
+      userId: treasurerUid,
+      displayName: "Haji Treasurer",
+      role: "MEMBER",
+      householdSize: 4,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({ role: "VOLUNTEER", updatedAt: now })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(educatorUid).update({ role: "EDUCATOR", updatedAt: now })
+  );
+  await assertSucceeds(
+    adminDb.collection("users").doc(treasurerUid).update({ role: "TREASURER", updatedAt: now })
+  );
+
+  // Volunteer creates and edits own feed post with inline videoBase64
+  await assertSucceeds(
+    aliceDb.collection("feedPosts").doc("post_vid_1").set({
+      authorId: ALICE_UID,
+      authorName: "Amina Volunteer",
+      authorRole: "VOLUNTEER",
+      category: "COMMUNITY",
+      title: "Cleanup Clip",
+      content: "Preparation before Jumuah prayer at Nkozoa Lac.",
+      mediaType: "VIDEO",
+      videoBase64: "AAAAIGZ0eXBpc29t",
+      likeCount: 0,
+      commentCount: 0,
+      shareCount: 0,
+      visibility: "PUBLIC",
+      dateLabel: "Dec 18",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("feedPosts").doc("post_vid_1").update({
+      content: "Updated: Preparation before Jumuah prayer is complete.",
+      category: "REMINDER",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  // Bob cannot edit Alice's post
+  await assertFails(
+    bobDb.collection("feedPosts").doc("post_vid_1").update({
+      content: "Hijacked content",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Admin posts VOLUNTEERS and LEADERSHIP internal notices
+  await assertSucceeds(
+    adminDb.collection("internalNotices").doc("notice_vol").set({
+      title: "Volunteer Setup",
+      body: "Meet 30 minutes before Maghrib.",
+      audience: "VOLUNTEERS",
+      authorId: ADMIN_UID,
+      authorName: "Ameer",
+      dateLabel: "Dec 18",
+      createdAt: now,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("internalNotices").doc("notice_lead").set({
+      title: "Board Briefing",
+      body: "Review quarterly financial ledger.",
+      audience: "LEADERSHIP",
+      authorId: ADMIN_UID,
+      authorName: "Ameer",
+      dateLabel: "Dec 18",
+      createdAt: now,
+    })
+  );
+
+  // Volunteer can read VOLUNTEERS notice but NOT LEADERSHIP notice
+  await assertSucceeds(aliceDb.collection("internalNotices").doc("notice_vol").get());
+  await assertFails(aliceDb.collection("internalNotices").doc("notice_lead").get());
+
+  // Educator can read LEADERSHIP notice and create Madarassatu program, cannot verify donations
+  await assertSucceeds(educatorDb.collection("internalNotices").doc("notice_lead").get());
+  await assertSucceeds(
+    educatorDb.collection("programs").doc("prog_edu_1").set({
+      title: "Tajweed Mastery",
+      instructor: "Ustadh Educator",
+      summary: "Weekly recitation accuracy and makharij class.",
+      schedule: "Sat 4:00 PM",
+      track: "TAJWEED",
+      level: "INTERMEDIATE",
+      totalLessons: 10,
+      status: "ACTIVE",
+      visibility: "PUBLIC",
+      authorId: educatorUid,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // Treasurer can verify donations and read all donations, cannot create public announcements
+  await assertSucceeds(
+    aliceDb.collection("donations").doc("don_t_1").set({
+      userId: ALICE_UID,
+      donorName: "Amina Volunteer",
+      fundType: "SADAQAH",
+      amountCents: 15000,
+      currency: "XAF",
+      paymentMethod: "MTN_MOMO",
+      status: "PENDING_REVIEW",
+      dateLabel: "Dec 18",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(treasurerDb.collection("donations").get());
+  await assertSucceeds(
+    treasurerDb.collection("donations").doc("don_t_1").update({
+      status: "VERIFIED",
+      reviewedBy: treasurerUid,
+      reviewNote: "Confirmed on Baitul Mal MoMo line.",
+      updatedAt: new Date(Date.now() - 400),
+    })
+  );
+  await assertFails(
+    treasurerDb.collection("announcements").doc("ann_unauth").set({
+      title: "Unauthorized Broadcast",
+      body: "Treasurer cannot publish official announcements.",
+      category: "GENERAL",
+      authorId: treasurerUid,
+      authorName: "Haji Treasurer",
+      pinned: false,
+      visibility: "PUBLIC",
+      dateLabel: "Dec 18",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+});
+
+

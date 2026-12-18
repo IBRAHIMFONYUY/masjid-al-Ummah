@@ -70,6 +70,7 @@ fun AdminLifecycleMenu(
     isPinned: Boolean? = null,
     status: String = "ACTIVE",
     supportsCloseToggle: Boolean = false,
+    canDelete: Boolean = true,
     onEdit: () -> Unit,
     onTogglePin: (() -> Unit)? = null,
     onToggleClose: (() -> Unit)? = null,
@@ -145,22 +146,24 @@ fun AdminLifecycleMenu(
                 },
                 modifier = Modifier.testTag("${tagPrefix}_archive_option")
             )
-            HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text("Delete permanently", color = MaterialTheme.colorScheme.error) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error
-                    )
-                },
-                onClick = {
-                    expanded = false
-                    onDelete()
-                },
-                modifier = Modifier.testTag("${tagPrefix}_delete_option")
-            )
+            if (canDelete) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Delete permanently", color = MaterialTheme.colorScheme.error) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onDelete()
+                    },
+                    modifier = Modifier.testTag("${tagPrefix}_delete_option")
+                )
+            }
         }
     }
 }

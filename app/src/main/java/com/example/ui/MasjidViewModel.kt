@@ -146,6 +146,12 @@ class MasjidViewModel(
     private val _feedAlertsEnabled = MutableStateFlow(true)
     val feedAlertsEnabled: StateFlow<Boolean> = _feedAlertsEnabled.asStateFlow()
 
+    private val _adhkarAlertsEnabled = MutableStateFlow(true)
+    val adhkarAlertsEnabled: StateFlow<Boolean> = _adhkarAlertsEnabled.asStateFlow()
+
+    private val _dawahAlertsEnabled = MutableStateFlow(true)
+    val dawahAlertsEnabled: StateFlow<Boolean> = _dawahAlertsEnabled.asStateFlow()
+
     private val _pushSyncReady = MutableStateFlow(false)
     val pushSyncReady: StateFlow<Boolean> = _pushSyncReady.asStateFlow()
 
@@ -176,12 +182,14 @@ class MasjidViewModel(
     private var seenAnnouncements: MutableSet<String>? = null
     private var seenCampaigns: MutableSet<String>? = null
     private var seenPosts: MutableSet<String>? = null
+    private var seenInternalNotices: MutableSet<String>? = null
     private var seenAdminRequests: MutableSet<String>? = null
     private var seenPendingDonations: MutableSet<String>? = null
     private var seenOpenPostReports: MutableSet<String>? = null
     private var myDonationStatuses: MutableMap<String, String>? = null
     private var lastObservedMyRequestStatus: String? = null
     private var hasObservedInitialMyRequest: Boolean = false
+    private var lastObservedRole: MemberRole? = null
 
     private fun <T> Flow<T>.asUiState(fallbackError: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -214,16 +222,29 @@ class MasjidViewModel(
     val initiativesState: StateFlow<UiState<List<CommunityInitiative>>> =
         repository.observeInitiatives().asUiState("Failed to load community services.")
 
+    val memberProfileState: StateFlow<UiState<MemberProfile?>> =
+        repository.observeMyProfile().asUiState("Failed to load member profile.")
+
+    val currentUserRole: StateFlow<MemberRole> =
+        combine(memberProfileState, adminAccessFlow) { profileState, isAdmin ->
+            val profileRole = (profileState as? UiState.Success)?.data?.role
+            val parsed = MemberRole.safeValueOf(profileRole)
+            val resolved = if (isAdmin) MemberRole.ADMIN else parsed
+            repository.currentMemberRole = resolved
+            resolved
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = if (isSuperAdminEmail) MemberRole.ADMIN else MemberRole.MEMBER
+        )
+
     @OptIn(ExperimentalCoroutinesApi::class)
     val internalNoticesState: StateFlow<UiState<List<InternalNotice>>> =
-        adminAccessFlow.flatMapLatest { repository.observeInternalNotices() }
+        currentUserRole.flatMapLatest { role -> repository.observeInternalNotices(role) }
             .asUiState("Failed to load internal notices.")
 
     val financialReportsState: StateFlow<UiState<List<FinancialReport>>> =
         repository.observeFinancialReports().asUiState("Failed to load financial reports.")
-
-    val memberProfileState: StateFlow<UiState<MemberProfile?>> =
-        repository.observeMyProfile().asUiState("Failed to load member profile.")
 
     val memberPrivateInfoState: StateFlow<UiState<MemberPrivateInfo?>> =
         repository.observeMyPrivateInfo().asUiState("Failed to load contact info.")
@@ -239,8 +260,12 @@ class MasjidViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val allDonationsForAdminState: StateFlow<UiState<List<DonationRecord>>> =
-        adminAccessFlow.flatMapLatest { isAdmin ->
-            if (isAdmin) repository.observeAllDonationsForAdmin() else flowOf(emptyList())
+        currentUserRole.flatMapLatest { role ->
+            if (role == MemberRole.ADMIN || role.canReviewFinance) {
+                repository.observeAllDonationsForAdmin()
+            } else {
+                flowOf(emptyList())
+            }
         }.asUiState("Failed to load donations ledger.")
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -414,11 +439,23 @@ class MasjidViewModel(
             }
             _prayerAlertsEnabled.value = pService.getPrayerAlertsEnabled()
             _feedAlertsEnabled.value = pService.getFeedAlertsEnabled()
+            _adhkarAlertsEnabled.value = pService.getAdhkarAlertsEnabled()
+            _dawahAlertsEnabled.value = pService.getDawahAlertsEnabled()
+
             val data = pService.fetchPrayerTimes()
             _livePrayerData.value = data
             _nextPrayer.value = pService.computeNextPrayer(data.prayers)
-            if (_prayerAlertsEnabled.value && context != null) {
-                NotificationHelper.schedulePrayerAlerts(context, data.prayers)
+            val ctx = context
+            if (ctx != null) {
+                if (_prayerAlertsEnabled.value) {
+                    NotificationHelper.schedulePrayerAlerts(ctx, data.prayers)
+                }
+                if (_adhkarAlertsEnabled.value) {
+                    NotificationHelper.scheduleAdhkarAlerts(ctx)
+                }
+                if (_dawahAlertsEnabled.value) {
+                    NotificationHelper.scheduleDawahReminder(ctx)
+                }
             }
         }
     }
@@ -426,15 +463,45 @@ class MasjidViewModel(
     private fun startPushTokenSyncWatcher() {
         val ctx = context ?: return
         viewModelScope.launch {
-            combine(adminAccessFlow, feedAlertsEnabled, _adminStatusChecked) { isAdmin, feedEnabled, checked ->
-                Triple(isAdmin, feedEnabled, checked)
-            }.collect { (isAdmin, feedEnabled, checked) ->
+            combine(
+                adminAccessFlow,
+                feedAlertsEnabled,
+                _adminStatusChecked,
+                currentUserRole
+            ) { isAdmin, feedEnabled, checked, role ->
+                listOf(isAdmin, feedEnabled, checked, role)
+            }.collect { tuple ->
+                val isAdmin = tuple[0] as Boolean
+                val feedEnabled = tuple[1] as Boolean
+                val checked = tuple[2] as Boolean
+                val role = tuple[3] as MemberRole
                 if (!checked) return@collect
+
+                prayerService?.saveUserRole(role)
+
+                val prevRole = lastObservedRole
+                if (prevRole != null && prevRole != role) {
+                    val roleMsg = "Your Masjidul Umar role updated to ${role.label} — ${role.summary}"
+                    _feedback.tryEmit(roleMsg)
+                    NotificationHelper.showNotification(
+                        ctx,
+                        NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                        7002,
+                        "Role Updated: ${role.label}",
+                        roleMsg
+                    )
+                    // Reset role-scoped notification trackers when role shifts
+                    seenInternalNotices = null
+                    seenPendingDonations = null
+                }
+                lastObservedRole = role
+
                 val result = FcmTokenManager.syncTokenToFirestore(
                     context = ctx,
                     repository = repository,
                     isAdmin = isAdmin,
-                    feedAlertsEnabled = feedEnabled
+                    feedAlertsEnabled = feedEnabled,
+                    role = role
                 )
                 _pushSyncReady.value = result.isSuccess
             }
@@ -565,16 +632,46 @@ class MasjidViewModel(
                 }
         }
 
-        // Notify admins in real time when a member submits a new payment receipt
+        // Watch role-targeted internal notices (All Members, Volunteers, Leadership)
         viewModelScope.launch {
-            adminAccessFlow.flatMapLatest { isAdmin ->
-                if (isAdmin) repository.observeAllDonationsForAdmin() else flowOf(emptyList())
+            currentUserRole.flatMapLatest { role ->
+                repository.observeInternalNotices(role)
             }.catch { }.collect { list ->
+                val currentIds = list.map { it.id }.toMutableSet()
+                val seen = seenInternalNotices
+                if (seen == null) {
+                    seenInternalNotices = currentIds
+                } else {
+                    list.firstOrNull { it.id !in seen && it.authorId != currentUserId }?.let { newest ->
+                        val aud = NoticeAudience.safeValueOf(newest.audience).label
+                        NotificationHelper.showNotification(
+                            ctx,
+                            NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                            7100 + newest.id.hashCode().and(0x03FF),
+                            "$aud Notice: ${newest.title}",
+                            newest.body.take(140)
+                        )
+                    }
+                    seen.addAll(currentIds)
+                }
+            }
+        }
+
+        // Notify Treasurers & Admins in real time when a member submits a new payment receipt
+        viewModelScope.launch {
+            currentUserRole.flatMapLatest { role ->
+                if (role == MemberRole.ADMIN || role.canReviewFinance) {
+                    repository.observeAllDonationsForAdmin()
+                } else {
+                    flowOf(emptyList())
+                }
+            }.catch { }.collect { list ->
+                val canReview = currentUserRole.value == MemberRole.ADMIN || currentUserRole.value.canReviewFinance
                 val pending = list.filter { it.status == "PENDING_REVIEW" }
                 val currentIds = pending.map { it.id }.toMutableSet()
                 val seen = seenPendingDonations
                 if (seen == null) {
-                    if (adminAccess) seenPendingDonations = currentIds
+                    if (canReview) seenPendingDonations = currentIds
                 } else {
                     pending.firstOrNull { it.id !in seen }?.let { newest ->
                         NotificationHelper.showNotification(
@@ -653,6 +750,38 @@ class MasjidViewModel(
             pService.setFeedAlertsEnabled(enabled)
             _feedAlertsEnabled.value = enabled
             _feedback.tryEmit(if (enabled) "Realtime & background community alerts enabled." else "Community alerts muted.")
+        }
+    }
+
+    fun toggleAdhkarAlerts(enabled: Boolean) {
+        val pService = prayerService ?: return
+        val ctx = context ?: return
+        viewModelScope.launch {
+            pService.setAdhkarAlertsEnabled(enabled)
+            _adhkarAlertsEnabled.value = enabled
+            if (enabled) {
+                NotificationHelper.scheduleAdhkarAlerts(ctx)
+                _feedback.tryEmit("Daily Morning & Evening Adhkar alerts enabled.")
+            } else {
+                NotificationHelper.cancelAdhkarAlerts(ctx)
+                _feedback.tryEmit("Adhkar reminders paused.")
+            }
+        }
+    }
+
+    fun toggleDawahAlerts(enabled: Boolean) {
+        val pService = prayerService ?: return
+        val ctx = context ?: return
+        viewModelScope.launch {
+            pService.setDawahAlertsEnabled(enabled)
+            _dawahAlertsEnabled.value = enabled
+            if (enabled) {
+                NotificationHelper.scheduleDawahReminder(ctx)
+                _feedback.tryEmit("Daily Da'wah reminder scheduled.")
+            } else {
+                NotificationHelper.cancelDawahReminder(ctx)
+                _feedback.tryEmit("Daily Da'wah reminder paused.")
+            }
         }
     }
 
@@ -827,9 +956,42 @@ class MasjidViewModel(
         category: FeedCategory,
         mediaType: FeedMediaType = FeedMediaType.NONE,
         mediaUrl: String = "",
-        imageBase64: String = ""
+        imageBase64: String = "",
+        videoBase64: String = ""
     ) = launchMutation("Post shared live to the Islamic Feed.") {
-        repository.createFeedPost(title, content, category, currentUserName, mediaType, mediaUrl, imageBase64)
+        repository.createFeedPost(
+            title = title,
+            content = content,
+            category = category,
+            authorName = currentUserName,
+            authorRole = currentUserRole.value,
+            mediaType = mediaType,
+            mediaUrl = mediaUrl,
+            imageBase64 = imageBase64,
+            videoBase64 = videoBase64
+        )
+    }
+
+    fun updateFeedPost(
+        postId: String,
+        title: String,
+        content: String,
+        category: FeedCategory,
+        mediaType: FeedMediaType = FeedMediaType.NONE,
+        mediaUrl: String = "",
+        imageBase64: String = "",
+        videoBase64: String = ""
+    ) = launchMutation("Post updated live.") {
+        repository.updateFeedPost(
+            postId = postId,
+            title = title,
+            content = content,
+            category = category,
+            mediaType = mediaType,
+            mediaUrl = mediaUrl,
+            imageBase64 = imageBase64,
+            videoBase64 = videoBase64
+        )
     }
 
     fun toggleLikePost(postId: String, currentlyLiked: Boolean) {
@@ -872,6 +1034,11 @@ class MasjidViewModel(
     ) {
         repository.resolvePostReport(report, newStatus, resolutionNote, removePost)
     }
+
+    fun deletePostReport(reportId: String) =
+        launchMutation("Report removed from queue.") {
+            repository.deletePostReport(reportId)
+        }
 
     // --- Baitul Mal Campaigns ---
 
@@ -954,6 +1121,11 @@ class MasjidViewModel(
     fun updateServiceRequestStatus(targetUserId: String, requestId: String, newStatus: String) =
         launchMutation("Request marked $newStatus.") {
             repository.updateServiceRequestStatus(targetUserId, requestId, newStatus)
+        }
+
+    fun deleteServiceRequest(targetUserId: String, requestId: String) =
+        launchMutation("Service request deleted.") {
+            repository.deleteServiceRequest(targetUserId, requestId)
         }
 
     // --- Profile, Admin & Mosque Actions ---
@@ -1122,9 +1294,19 @@ class MasjidViewModel(
             repository.logAttendance(activityTitle, category, notes)
         }
 
+    fun deleteAttendance(attendanceId: String) =
+        launchMutation("Check-in removed.") {
+            repository.deleteAttendance(attendanceId)
+        }
+
     fun postInternalNotice(title: String, body: String, audience: NoticeAudience) =
         launchMutation("Official notice posted.") {
             repository.postInternalNotice(title, body, audience, currentUserName)
+        }
+
+    fun deleteInternalNotice(noticeId: String) =
+        launchMutation("Notice deleted.") {
+            repository.deleteInternalNotice(noticeId)
         }
 
     fun recordDonation(
@@ -1153,6 +1335,11 @@ class MasjidViewModel(
             repository.rejectDonation(donation, reviewNote)
         }
 
+    fun deleteDonation(donationId: String) =
+        launchMutation("Donation record deleted.") {
+            repository.deleteDonation(donationId)
+        }
+
     fun publishFinancialReport(
         periodLabel: String,
         incomeAmount: Double,
@@ -1179,5 +1366,10 @@ class MasjidViewModel(
     fun rejectAdminRequest(request: AdminAccessRequest, message: String) =
         launchMutation("Updated request status for ${request.displayName}.") {
             repository.rejectAdminRequest(request, message)
+        }
+
+    fun deleteAdminRequest(targetUid: String) =
+        launchMutation("Admin request deleted.") {
+            repository.deleteAdminRequest(targetUid)
         }
 }

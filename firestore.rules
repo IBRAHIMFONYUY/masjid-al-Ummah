@@ -32,8 +32,23 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn() && (
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        (request.auth.token.email == 'ibrahimfonyuy06@gmail.com' && request.auth.token.email_verified == true)
+        ('email' in request.auth.token &&
+         request.auth.token.email == 'ibrahimfonyuy06@gmail.com' &&
+         'email_verified' in request.auth.token &&
+         request.auth.token.email_verified == true)
       );
+    }
+
+    function userRole() {
+      return isAdmin()
+        ? 'ADMIN'
+        : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'MEMBER')
+            : 'MEMBER');
+    }
+
+    function hasRole(allowedRoles) {
+      return isSignedIn() && (isAdmin() || userRole() in allowedRoles);
     }
 
     function isValidTimestamp(ts) {
@@ -242,13 +257,14 @@ service cloud.firestore {
     function isValidFeedPost(data) {
       return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
              data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
-             data.authorRole in ['MEMBER', 'ADMIN'] &&
+             data.authorRole in ['MEMBER', 'VOLUNTEER', 'EDUCATOR', 'TREASURER', 'ADMIN'] &&
              data.category in ['QURAN', 'HADITH', 'REMINDER', 'REFLECTION', 'COMMUNITY', 'EDUCATION'] &&
              (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
              data.content is string && data.content.size() >= 5 && data.content.size() <= 2000 &&
              (!('mediaType' in data) || data.mediaType in ['NONE', 'IMAGE', 'YOUTUBE', 'VIDEO']) &&
              (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 600)) &&
              (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 200000)) &&
+             (!('videoBase64' in data) || (data.videoBase64 is string && data.videoBase64.size() <= 480000)) &&
              data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 1000000 &&
              data.commentCount is int && data.commentCount >= 0 && data.commentCount <= 1000000 &&
              data.shareCount is int && data.shareCount >= 0 && data.shareCount <= 1000000 &&
@@ -340,6 +356,7 @@ service cloud.firestore {
              data.platform == 'ANDROID' &&
              data.feedAlertsEnabled is bool &&
              data.isAdmin is bool &&
+             (!('role' in data) || data.role in ['MEMBER', 'VOLUNTEER', 'EDUCATOR', 'TREASURER', 'ADMIN']) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -513,13 +530,15 @@ service cloud.firestore {
                          isValidFcmToken(incoming()) &&
                          incoming().userId == request.auth.uid &&
                          (incoming().isAdmin == false || isAdmin()) &&
+                         (!('role' in incoming()) || incoming().role == userRole()) &&
                          incoming().keys().hasAll(['userId', 'token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'updatedAt']);
+                         incoming().keys().hasOnly(['userId', 'token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'role', 'updatedAt']);
         allow update: if isValidId(userId) && isValidId(deviceId) && isOwner(userId) &&
                          isValidFcmToken(incoming()) &&
                          incoming().userId == existing().userId &&
                          (incoming().isAdmin == false || isAdmin()) &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'updatedAt']);
+                         (!('role' in incoming()) || incoming().role == userRole()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'role', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
       }
     }
@@ -529,26 +548,26 @@ service cloud.firestore {
       allow list: if isAdmin();
     }
 
-    // 3. Social Islamic Community Feed (All members can post, like, comment, share; Admin can moderate)
+    // 3. Social Islamic Community Feed (All members can post, edit own post, like, comment, share; Admin can moderate)
     match /feedPosts/{postId} {
       allow get: if isValidId(postId) && isSignedIn() && existing().visibility == 'PUBLIC';
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
       allow create: if isValidId(postId) && isSignedIn() &&
                        isValidFeedPost(incoming()) &&
                        incoming().authorId == request.auth.uid &&
-                       (incoming().authorRole == 'MEMBER' || isAdmin()) &&
+                       (incoming().authorRole == 'MEMBER' || isAdmin() || (incoming().authorRole != 'ADMIN' && incoming().authorRole == userRole())) &&
                        incoming().likeCount == 0 &&
                        incoming().commentCount == 0 &&
                        incoming().shareCount == 0 &&
                        incoming().keys().hasAll(['authorId', 'authorName', 'authorRole', 'category', 'content', 'likeCount', 'commentCount', 'shareCount', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'category', 'title', 'content', 'mediaType', 'mediaUrl', 'imageBase64', 'likeCount', 'commentCount', 'shareCount', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'category', 'title', 'content', 'mediaType', 'mediaUrl', 'imageBase64', 'videoBase64', 'likeCount', 'commentCount', 'shareCount', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']);
       allow update: if isValidId(postId) && isSignedIn() && isValidFeedPost(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().visibility == existing().visibility &&
                        (
                          ((existing().authorId == request.auth.uid || isAdmin()) &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'updatedAt'])) ||
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'mediaType', 'mediaUrl', 'imageBase64', 'videoBase64', 'updatedAt'])) ||
                          incoming().diff(existing()).affectedKeys().hasOnly(['likeCount', 'commentCount', 'shareCount', 'updatedAt'])
                        );
       allow delete: if isValidId(postId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
@@ -616,12 +635,12 @@ service cloud.firestore {
     match /programs/{programId} {
       allow get: if isValidId(programId) && isSignedIn() && existing().visibility == 'PUBLIC';
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
-      allow create: if isValidId(programId) && isAdmin() &&
+      allow create: if isValidId(programId) && hasRole(['EDUCATOR', 'ADMIN']) &&
                        isValidProgram(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'status', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
-      allow update: if isValidId(programId) && isAdmin() &&
+      allow update: if isValidId(programId) && hasRole(['EDUCATOR', 'ADMIN']) &&
                        isValidProgram(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
@@ -646,8 +665,18 @@ service cloud.firestore {
     }
 
     match /internalNotices/{noticeId} {
-      allow get: if isValidId(noticeId) && isSignedIn() && (existing().audience == 'ALL_MEMBERS' || isAdmin());
-      allow list: if isSignedIn() && (resource.data.audience == 'ALL_MEMBERS' || isAdmin());
+      allow get: if isValidId(noticeId) && isSignedIn() && (
+        existing().audience == 'ALL_MEMBERS' ||
+        (existing().audience == 'VOLUNTEERS' && hasRole(['VOLUNTEER', 'EDUCATOR', 'TREASURER', 'ADMIN'])) ||
+        (existing().audience == 'LEADERSHIP' && hasRole(['EDUCATOR', 'TREASURER', 'ADMIN'])) ||
+        isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.audience == 'ALL_MEMBERS' ||
+        (resource.data.audience == 'VOLUNTEERS' && hasRole(['VOLUNTEER', 'EDUCATOR', 'TREASURER', 'ADMIN'])) ||
+        (resource.data.audience == 'LEADERSHIP' && hasRole(['EDUCATOR', 'TREASURER', 'ADMIN'])) ||
+        isAdmin()
+      );
       allow create: if isValidId(noticeId) && isAdmin() &&
                        isValidInternalNotice(incoming()) &&
                        incoming().authorId == request.auth.uid &&
@@ -657,7 +686,7 @@ service cloud.firestore {
       allow delete: if isValidId(noticeId) && isAdmin();
     }
 
-    // 5. Baitul Mal Campaigns (Admin-launched only; raisedCents updates only after admin verifies payment)
+    // 5. Baitul Mal Campaigns (Admin & Treasurer-stewarded; raisedCents updates only after verification)
     match /campaigns/{campaignId} {
       allow get: if isValidId(campaignId) && isSignedIn() && existing().visibility == 'PUBLIC';
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
@@ -666,19 +695,22 @@ service cloud.firestore {
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'currency', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
-      allow update: if isValidId(campaignId) && isAdmin() && isValidCampaign(incoming()) &&
+      allow update: if isValidId(campaignId) && hasRole(['TREASURER', 'ADMIN']) && isValidCampaign(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().visibility == existing().visibility &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'goalCents', 'raisedCents', 'currency', 'status', 'deadlineLabel', 'updatedAt']);
+                       (
+                         isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'goalCents', 'raisedCents', 'currency', 'status', 'deadlineLabel', 'updatedAt']) ||
+                         (hasRole(['TREASURER']) && incoming().diff(existing()).affectedKeys().hasOnly(['raisedCents', 'updatedAt']))
+                       );
       allow delete: if isValidId(campaignId) && isAdmin();
     }
 
-    // 5b. Mosque Payment Accounts & Instructions (Public to signed-in members; Admin-managed only)
+    // 5b. Mosque Payment Accounts & Instructions (Public to signed-in members; Admin & Treasurer managed)
     match /settings/{settingId} {
       allow get: if settingId == 'paymentConfig' && isSignedIn();
       allow list: if false;
-      allow create, update: if settingId == 'paymentConfig' && isAdmin() &&
+      allow create, update: if settingId == 'paymentConfig' && hasRole(['TREASURER', 'ADMIN']) &&
                                isValidPaymentSettings(incoming()) &&
                                incoming().updatedBy == request.auth.uid &&
                                incoming().keys().hasAll(['currencyCode', 'nisabAmount', 'updatedBy', 'updatedAt']) &&
@@ -686,17 +718,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 6. Financial records — strictly user-isolated donations with pasted USSD receipt review flow
+    // 6. Financial records — strictly user-isolated donations; Admins & Treasurers can review pasted USSD receipts
     match /donations/{donationId} {
-      allow get: if isValidId(donationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
-      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isValidId(donationId) && isSignedIn() && (existing().userId == request.auth.uid || hasRole(['TREASURER', 'ADMIN']));
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || hasRole(['TREASURER', 'ADMIN']));
       allow create: if isValidId(donationId) && isSignedIn() &&
                        isValidDonation(incoming()) &&
                        incoming().userId == request.auth.uid &&
                        incoming().status == 'PENDING_REVIEW' &&
                        incoming().keys().hasAll(['userId', 'donorName', 'fundType', 'amountCents', 'status', 'dateLabel', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly(['userId', 'donorName', 'fundType', 'amountCents', 'currency', 'paymentMethod', 'receiptMessage', 'transactionRef', 'note', 'campaignId', 'status', 'dateLabel', 'createdAt', 'updatedAt']);
-      allow update: if isValidId(donationId) && isAdmin() &&
+      allow update: if isValidId(donationId) && hasRole(['TREASURER', 'ADMIN']) &&
                        isValidDonation(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().amountCents == existing().amountCents &&
@@ -708,7 +740,7 @@ service cloud.firestore {
     match /financialReports/{reportId} {
       allow get: if isValidId(reportId) && isSignedIn() && existing().visibility == 'PUBLIC';
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
-      allow create: if isValidId(reportId) && isAdmin() &&
+      allow create: if isValidId(reportId) && hasRole(['TREASURER', 'ADMIN']) &&
                        isValidFinancialReport(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['periodLabel', 'incomeCents', 'expenseCents', 'zakatDistributedCents', 'summary', 'visibility', 'authorId', 'createdAt']) &&
@@ -716,16 +748,16 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(reportId) && isAdmin();
     }
-    // 7. Islamic Academy Live Questions (Admin-published, readable by all members)
+    // 7. Islamic Academy Live Questions (Admin & Educator published, readable by all members)
     match /academyQuestions/{questionId} {
       allow get: if isValidId(questionId) && isSignedIn() && existing().visibility == 'PUBLIC';
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
-      allow create: if isValidId(questionId) && isAdmin() &&
+      allow create: if isValidId(questionId) && hasRole(['EDUCATOR', 'ADMIN']) &&
                        isValidAcademyQuestion(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'visibility', 'authorId', 'createdAt']) &&
                        incoming().keys().hasOnly(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'status', 'visibility', 'authorId', 'createdAt']);
-      allow update: if isValidId(questionId) && isAdmin() && isValidAcademyQuestion(incoming());
+      allow update: if isValidId(questionId) && hasRole(['EDUCATOR', 'ADMIN']) && isValidAcademyQuestion(incoming());
       allow delete: if isValidId(questionId) && isAdmin();
     }
 

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -8,18 +9,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -27,9 +34,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,12 +55,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.AcademyProgress
 import com.example.data.AcademyQuestion
 import com.example.data.AcademyTopic
 import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.InfoBadge
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneGoldInk
+import com.example.ui.theme.DeepEmeraldCard
+import com.example.ui.theme.EmeraldGlassButton
+import com.example.ui.theme.EmeraldMutedText
 
 fun LazyListScope.academyQuizSection(
     questions: List<AcademyQuestion>,
@@ -59,11 +75,15 @@ fun LazyListScope.academyQuizSection(
     onSelectTopic: (AcademyTopic?) -> Unit,
     currentIndex: Int,
     selectedOptionIndex: Int?,
+    sessionStreak: Int = 0,
     isGeneratingAi: Boolean,
     aiError: String?,
     isAdmin: Boolean,
+    canDelete: Boolean = isAdmin,
     onSelectAnswer: (AcademyQuestion, Int) -> Unit,
+    onPreviousQuestion: () -> Unit = {},
     onNextQuestion: () -> Unit,
+    onShuffleDeck: () -> Unit = {},
     onEditQuestion: (AcademyQuestion) -> Unit = {},
     onToggleArchiveQuestion: (AcademyQuestion) -> Unit = {},
     onDeleteQuestion: (AcademyQuestion) -> Unit = {},
@@ -74,46 +94,121 @@ fun LazyListScope.academyQuizSection(
     val totalAnswered = progressList.sumOf { it.answeredCount }
     val totalCorrect = progressList.sumOf { it.correctCount }
     val accuracy = if (totalAnswered > 0) ((totalCorrect * 100) / totalAnswered).toInt() else 0
+    val progressByTopic = progressList.associateBy { it.topic }
 
-    // Live Synced Scoreboard
+    // Emerald & Champagne Gold Scoreboard with Streak + Topic Mastery
     item {
         ElevatedCard(
             modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
+            shape = RoundedCornerShape(24.dp),
             colors = CardDefaults.elevatedCardColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                containerColor = DeepEmeraldCard,
+                contentColor = Color.White
             )
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "MY ACADEMY PROGRESS",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f)
-                    )
-                    Text(
-                        text = "$totalXp XP",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "$totalCorrect/$totalAnswered correct · $accuracy% accuracy · Synced",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.88f)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "MY ACADEMY PROGRESS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ChampagneGold,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "$totalXp XP",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            if (sessionStreak > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = ChampagneGold
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Bolt,
+                                            contentDescription = null,
+                                            tint = ChampagneGoldInk,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "$sessionStreak streak",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ChampagneGoldInk,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = "$totalCorrect/$totalAnswered correct · $accuracy% accuracy · ${questions.size} prompts",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldMutedText
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.EmojiEvents,
+                        contentDescription = null,
+                        tint = ChampagneGold,
+                        modifier = Modifier.size(40.dp)
                     )
                 }
-                Icon(
-                    imageVector = Icons.Rounded.EmojiEvents,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(44.dp)
-                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AcademyTopic.entries.forEach { topic ->
+                        val topicProg = progressByTopic[topic.name]
+                        val topicCorrect = topicProg?.correctCount ?: 0L
+                        val topicAnswered = topicProg?.answeredCount ?: 0L
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = EmeraldGlassButton
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = topic.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldMutedText,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (topicAnswered > 0L) "$topicCorrect/$topicAnswered" else "Ready",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ChampagneGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -127,28 +222,39 @@ fun LazyListScope.academyQuizSection(
             FilterChip(
                 selected = selectedTopic == null,
                 onClick = { onSelectTopic(null) },
-                label = { Text("All Topics") }
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                ),
+                label = { Text("All (${questions.size})") }
             )
             AcademyTopic.entries.forEach { topic ->
                 FilterChip(
                     selected = selectedTopic == topic,
                     onClick = { onSelectTopic(topic) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    ),
                     label = { Text(topic.label) }
                 )
             }
         }
     }
 
-    // Action Bar: Gemini Generator + Admin Add
+    // Action Bar: AI Question Generator + Shuffle Deck + Admin Publish
     item {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilledTonalButton(
                 onClick = onGenerateAiQuestion,
                 enabled = !isGeneratingAi,
-                modifier = Modifier.weight(1f).testTag("generate_ai_quiz_button")
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("generate_ai_quiz_button")
             ) {
                 if (isGeneratingAi) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
@@ -156,17 +262,32 @@ fun LazyListScope.academyQuizSection(
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(6.dp))
-                Text(if (isGeneratingAi) "Generating..." else "New AI Question")
+                Text(if (isGeneratingAi) "Generating..." else "New AI Question", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = onShuffleDeck,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("shuffle_academy_deck_button")
+            ) {
+                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle questions", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Shuffle")
             }
             if (isAdmin) {
                 Button(
                     onClick = onOpenAddQuestion,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    modifier = Modifier.testTag("admin_add_academy_question_button")
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = ChampagneGold,
+                        contentColor = ChampagneGoldInk
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("admin_add_academy_question_button")
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Publish")
+                    Text("Publish", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -179,7 +300,7 @@ fun LazyListScope.academyQuizSection(
     }
 
     if (questions.isNotEmpty()) {
-        val safeIdx = currentIndex % questions.size
+        val safeIdx = currentIndex.mod(questions.size)
         val q = questions[safeIdx]
         val topicLabel = AcademyTopic.safeValueOf(q.topic).label
         val answered = selectedOptionIndex != null
@@ -201,7 +322,10 @@ fun LazyListScope.academyQuizSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             InfoBadge(
                                 label = topicLabel,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -223,14 +347,16 @@ fun LazyListScope.academyQuizSection(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "${safeIdx + 1}/${questions.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.secondary,
+                                fontWeight = FontWeight.Bold
                             )
                             if (isAdmin && q.id.isNotBlank() && q.authorId.isNotBlank()) {
                                 AdminLifecycleMenu(
                                     tagPrefix = "acad_${q.id}",
                                     status = q.status,
                                     supportsCloseToggle = false,
+                                    canDelete = canDelete,
                                     onEdit = { onEditQuestion(q) },
                                     onToggleArchive = { onToggleArchiveQuestion(q) },
                                     onDelete = { onDeleteQuestion(q) }
@@ -238,6 +364,13 @@ fun LazyListScope.academyQuizSection(
                             }
                         }
                     }
+
+                    LinearProgressIndicator(
+                        progress = { (safeIdx + 1).toFloat() / questions.size.toFloat() },
+                        modifier = Modifier.fillMaxWidth().height(5.dp),
+                        color = MaterialTheme.colorScheme.secondary,
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    )
 
                     Text(
                         text = q.prompt,
@@ -256,10 +389,10 @@ fun LazyListScope.academyQuizSection(
                             else -> MaterialTheme.colorScheme.outlineVariant
                         }
                         val bgColor = when {
-                            !answered -> MaterialTheme.colorScheme.surfaceContainerLowest
-                            isCorrectOpt -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                            isSelected -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
-                            else -> MaterialTheme.colorScheme.surfaceContainerLowest
+                            !answered -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.65f)
+                            isCorrectOpt -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
+                            isSelected -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.68f)
+                            else -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.45f)
                         }
 
                         Surface(
@@ -267,7 +400,10 @@ fun LazyListScope.academyQuizSection(
                             shape = MaterialTheme.shapes.medium,
                             color = bgColor,
                             border = BorderStroke(if (answered && (isCorrectOpt || isSelected)) 2.dp else 1.dp, borderColor),
-                            modifier = Modifier.fillMaxWidth().testTag("academy_option_$optIdx")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("academy_option_$optIdx")
                         ) {
                             Row(
                                 modifier = Modifier.padding(14.dp),
@@ -278,7 +414,8 @@ fun LazyListScope.academyQuizSection(
                                     text = "${('A' + optIdx)}.",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (answered && isCorrectOpt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (answered && isCorrectOpt) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.secondary
                                 )
                                 Text(
                                     text = optionText,
@@ -295,18 +432,23 @@ fun LazyListScope.academyQuizSection(
                         }
                     }
 
-                    if (answered) {
+                    AnimatedVisibility(visible = answered) {
                         Surface(
                             shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = if (selectedOptionIndex?.toLong() == q.correctIndex) "Correct! +25 XP" else "Good effort! +5 XP",
+                                    text = if (selectedOptionIndex?.toLong() == q.correctIndex) {
+                                        "MashaAllah! Correct · +25 XP"
+                                    } else {
+                                        "Keep Learning · +5 XP"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
@@ -318,19 +460,44 @@ fun LazyListScope.academyQuizSection(
                                 )
                                 if (q.reference.isNotBlank()) {
                                     Text(
-                                        text = "Reference: ${q.reference}",
+                                        text = "Source: ${q.reference}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.secondary
+                                        color = MaterialTheme.colorScheme.secondary,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
                         }
+                    }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = onPreviousQuestion,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("previous_academy_question_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Previous")
+                        }
                         Button(
                             onClick = onNextQuestion,
-                            modifier = Modifier.fillMaxWidth().testTag("next_academy_question_button")
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (answered) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary
+                            ),
+                            modifier = Modifier
+                                .weight(1.4f)
+                                .heightIn(min = 48.dp)
+                                .testTag("next_academy_question_button")
                         ) {
-                            Text("Next Question")
+                            Text(if (answered) "Next Question" else "Skip")
+                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     }
                 }

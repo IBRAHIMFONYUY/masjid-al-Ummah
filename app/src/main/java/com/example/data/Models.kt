@@ -17,12 +17,27 @@ enum class LoginRolePortal(val label: String, val badge: String) {
     ADMIN("Mosque Admin", "Verified Admin")
 }
 
-enum class MemberRole(val label: String) {
-    MEMBER("Member"),
-    VOLUNTEER("Volunteer"),
-    EDUCATOR("Educator"),
-    TREASURER("Treasurer"),
-    ADMIN("Admin");
+enum class MemberRole(val label: String, val summary: String) {
+    MEMBER("Member", "Community access · Qur'an, Feed & Baitul Mal"),
+    VOLUNTEER("Volunteer", "Community + Volunteer briefings & service teams"),
+    EDUCATOR("Educator", "Madarassatu faculty · Manage classes & Academy"),
+    TREASURER("Treasurer", "Baitul Mal steward · Review receipts & reports"),
+    ADMIN("Admin", "Full leadership governance & approvals");
+
+    val isStaff: Boolean
+        get() = this != MEMBER
+
+    val canAccessVolunteerNotices: Boolean
+        get() = this == VOLUNTEER || this == EDUCATOR || this == TREASURER || this == ADMIN
+
+    val canAccessLeadershipNotices: Boolean
+        get() = this == EDUCATOR || this == TREASURER || this == ADMIN
+
+    val canManagePrograms: Boolean
+        get() = this == EDUCATOR || this == ADMIN
+
+    val canReviewFinance: Boolean
+        get() = this == TREASURER || this == ADMIN
 
     companion object {
         fun safeValueOf(raw: String?): MemberRole =
@@ -204,6 +219,7 @@ data class FeedPost(
     val mediaType: String = "NONE",
     val mediaUrl: String = "",
     val imageBase64: String = "",
+    val videoBase64: String = "",
     val likeCount: Long = 0L,
     val commentCount: Long = 0L,
     val shareCount: Long = 0L,
@@ -456,7 +472,7 @@ enum class FeedMediaType(val label: String) {
     NONE("Text Only"),
     IMAGE("Image / Photo"),
     YOUTUBE("YouTube Video"),
-    VIDEO("Video URL");
+    VIDEO("Video / Clip");
 
     companion object {
         fun safeValueOf(raw: String?): FeedMediaType =

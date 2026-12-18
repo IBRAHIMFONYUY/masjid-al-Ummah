@@ -19,5 +19,6 @@
     <string name="masjid_social">Masjid Al-Ummah Facebook Page</string>
     <string name="masjid_hours">Open 24 hours daily · Peak: Maghrib, Isha &amp; Jumu\'ah · Quietest: Wed mornings</string>
     <string name="default_notification_channel_id" translatable="false">masjid_announcements</string>
+    <string name="widget_quran_verse_description">Displays an uplifting Qur\'an verse in Arabic and English with one-tap verse cycling.</string>
     <string name="error_generic">Something went wrong. Please try again.</string>
 </resources>

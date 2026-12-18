@@ -2,8 +2,10 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
@@ -32,6 +36,8 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
@@ -41,8 +47,11 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Scale
+import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -103,8 +112,15 @@ import com.example.ui.components.SectionHeader
 import com.example.ui.components.UpdateNisabDialog
 import com.example.ui.components.formatMoney
 import com.example.ui.components.formatMoneyFromCents
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneGoldInk
+import com.example.ui.theme.DeepEmeraldCard
+import com.example.ui.theme.EmeraldGlassButton
+import com.example.ui.theme.EmeraldMutedText
+import com.example.widget.QuranVerseWidgetHelper
 
 @Composable
 fun ManageScreen(
@@ -127,7 +143,10 @@ fun ManageScreen(
     val academyQuestionsState by viewModel.academyQuestionsState.collectAsStateWithLifecycle()
     val prayerAlertsEnabled by viewModel.prayerAlertsEnabled.collectAsStateWithLifecycle()
     val feedAlertsEnabled by viewModel.feedAlertsEnabled.collectAsStateWithLifecycle()
+    val adhkarAlertsEnabled by viewModel.adhkarAlertsEnabled.collectAsStateWithLifecycle()
+    val dawahAlertsEnabled by viewModel.dawahAlertsEnabled.collectAsStateWithLifecycle()
     val pushSyncReady by viewModel.pushSyncReady.collectAsStateWithLifecycle()
+    val currentRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
     val paymentSettings by viewModel.paymentSettingsState.collectAsStateWithLifecycle()
     val allPostReportsState by viewModel.allPostReportsState.collectAsStateWithLifecycle()
     val liveNisabQuote by viewModel.liveNisabQuote.collectAsStateWithLifecycle()
@@ -147,6 +166,21 @@ fun ManageScreen(
     var reviewDonationTarget by remember { mutableStateOf<Pair<DonationRecord, Boolean>?>(null) }
     var removeReportedPostTarget by remember { mutableStateOf<PostReport?>(null) }
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    var showAllAttendance by remember { mutableStateOf(false) }
+    var showAllNotices by remember { mutableStateOf(false) }
+    var showAllAdminRequests by remember { mutableStateOf(false) }
+    var showAllPostReports by remember { mutableStateOf(false) }
+    var showAllDonations by remember { mutableStateOf(false) }
+    var showAllServiceRequests by remember { mutableStateOf(false) }
+    var showAllMembers by remember { mutableStateOf(false) }
+
+    var deletingAttendance by remember { mutableStateOf<AttendanceRecord?>(null) }
+    var deletingNotice by remember { mutableStateOf<InternalNotice?>(null) }
+    var deletingAdminRequest by remember { mutableStateOf<AdminAccessRequest?>(null) }
+    var deletingPostReport by remember { mutableStateOf<PostReport?>(null) }
+    var deletingDonation by remember { mutableStateOf<DonationRecord?>(null) }
+    var deletingServiceRequestAdmin by remember { mutableStateOf<ServiceRequest?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -180,15 +214,21 @@ fun ManageScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = if (viewModel.adminAccess) "Admin & Management" else "Member Hub",
+                        text = when (currentRole) {
+                            MemberRole.ADMIN -> "Admin & Management"
+                            MemberRole.TREASURER -> "Treasury & Member Hub"
+                            MemberRole.EDUCATOR -> "Educator & Member Hub"
+                            MemberRole.VOLUNTEER -> "Volunteer & Member Hub"
+                            MemberRole.MEMBER -> "Member Hub"
+                        },
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = if (viewModel.adminAccess) {
+                        text = if (currentRole == MemberRole.ADMIN) {
                             "Official governance, announcements & legal notices · ${MosqueInfoData.communityLeaderName}"
                         } else {
-                            "Member registration, attendance & official mosque notices"
+                            currentRole.summary
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -198,13 +238,13 @@ fun ManageScreen(
 
             // Member Registration & Identity Card
             item {
-                val role = if (viewModel.adminAccess) MemberRole.ADMIN else MemberRole.safeValueOf(profile?.role)
+                val role = currentRole
                 ElevatedCard(
                     modifier = Modifier.fillMaxWidth(),
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        containerColor = DeepEmeraldCard,
+                        contentColor = Color.White
                     )
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
@@ -216,7 +256,7 @@ fun ManageScreen(
                             Box(
                                 modifier = Modifier
                                     .size(54.dp)
-                                    .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                                    .background(ChampagneGold, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 val initials = (profile?.displayName ?: viewModel.currentUserName)
@@ -228,7 +268,7 @@ fun ManageScreen(
                                 Text(
                                     text = initials,
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSecondary,
+                                    color = ChampagneGoldInk,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
@@ -236,18 +276,24 @@ fun ManageScreen(
                                 Text(
                                     text = profile?.displayName ?: viewModel.currentUserName,
                                     style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                    color = Color.White
                                 )
                                 Text(
                                     text = viewModel.currentUserEmail,
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                                    color = EmeraldMutedText
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 InfoBadge(
                                     label = role.label,
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    containerColor = ChampagneGold,
+                                    contentColor = ChampagneGoldInk
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = role.summary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = EmeraldMutedText
                                 )
                             }
                             IconButton(
@@ -257,12 +303,12 @@ fun ManageScreen(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Logout,
                                     contentDescription = "Sign out",
-                                    tint = MaterialTheme.colorScheme.onPrimary
+                                    tint = ChampagneGold
                                 )
                             }
                         }
                         Spacer(modifier = Modifier.height(14.dp))
-                        HorizontalDivider(color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.16f))
+                        HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
                         Spacer(modifier = Modifier.height(12.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -273,22 +319,26 @@ fun ManageScreen(
                                 Text(
                                     text = if (profile == null) "Complete your registration" else "Household of ${profile.householdSize}",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                    color = Color.White
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f))
+                                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(13.dp), tint = ChampagneGold)
                                     Text(
                                         text = if (privateInfo?.phone.isNullOrBlank()) "Private contact details protected" else "Contact verified · Private",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.78f)
+                                        color = EmeraldMutedText
                                     )
                                 }
                             }
                             FilledTonalButton(
                                 onClick = { showProfileDialog = true },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = EmeraldGlassButton,
+                                    contentColor = Color.White
+                                ),
                                 modifier = Modifier.testTag("edit_member_profile_button")
                             ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -347,6 +397,8 @@ fun ManageScreen(
                 NotificationPreferencesCard(
                     prayerAlertsEnabled = prayerAlertsEnabled,
                     feedAlertsEnabled = feedAlertsEnabled,
+                    adhkarAlertsEnabled = adhkarAlertsEnabled,
+                    dawahAlertsEnabled = dawahAlertsEnabled,
                     pushSyncReady = pushSyncReady,
                     onTogglePrayerAlerts = { enabled ->
                         if (enabled) ensurePermissionThen { viewModel.togglePrayerAlerts(true) }
@@ -355,6 +407,23 @@ fun ManageScreen(
                     onToggleFeedAlerts = { enabled ->
                         if (enabled) ensurePermissionThen { viewModel.toggleFeedAlerts(true) }
                         else viewModel.toggleFeedAlerts(false)
+                    },
+                    onToggleAdhkarAlerts = { enabled ->
+                        if (enabled) ensurePermissionThen { viewModel.toggleAdhkarAlerts(true) }
+                        else viewModel.toggleAdhkarAlerts(false)
+                    },
+                    onToggleDawahAlerts = { enabled ->
+                        if (enabled) ensurePermissionThen { viewModel.toggleDawahAlerts(true) }
+                        else viewModel.toggleDawahAlerts(false)
+                    },
+                    onPinQuranWidget = {
+                        if (!QuranVerseWidgetHelper.requestPinWidget(context)) {
+                            Toast.makeText(
+                                context,
+                                "Long-press your home screen and select Widgets -> Masjid Umar to pin Qur'an verses.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 )
             }
@@ -447,8 +516,22 @@ fun ManageScreen(
                             )
                         }
                     } else {
-                        items(state.data.take(6), key = { it.id }) { record ->
-                            AttendanceRowCard(record)
+                        val visibleAttendance = if (showAllAttendance) state.data else state.data.take(3)
+                        items(visibleAttendance, key = { it.id }) { record ->
+                            AttendanceRowCard(
+                                record = record,
+                                onDelete = { deletingAttendance = record }
+                            )
+                        }
+                        if (state.data.size > 3) {
+                            item(key = "show_more_attendance") {
+                                ShowMoreListButton(
+                                    expanded = showAllAttendance,
+                                    totalCount = state.data.size,
+                                    testTag = "show_more_attendance_button",
+                                    onClick = { showAllAttendance = !showAllAttendance }
+                                )
+                            }
                         }
                     }
                 }
@@ -456,9 +539,15 @@ fun ManageScreen(
 
             // Internal Communications Board
             item {
+                val noticeSubtitle = when {
+                    currentRole == MemberRole.ADMIN -> "Leadership, volunteers & member bulletins"
+                    currentRole.canAccessLeadershipNotices -> "Community, Volunteer & Leadership bulletins"
+                    currentRole.canAccessVolunteerNotices -> "Community & Volunteer team briefings"
+                    else -> "Community-wide operational notices"
+                }
                 SectionHeader(
                     title = "Internal Communications",
-                    subtitle = if (viewModel.adminAccess) "Leadership, volunteers & member bulletins" else "Community-wide operational notices",
+                    subtitle = noticeSubtitle,
                     actionLabel = if (viewModel.adminAccess) "Post" else null,
                     onActionClick = if (viewModel.adminAccess) {
                         { showNoticeDialog = true }
@@ -497,8 +586,127 @@ fun ManageScreen(
                             )
                         }
                     } else {
-                        items(state.data, key = { it.id }) { notice ->
-                            InternalNoticeCard(notice)
+                        val visibleNotices = if (showAllNotices) state.data else state.data.take(3)
+                        items(visibleNotices, key = { it.id }) { notice ->
+                            InternalNoticeCard(
+                                notice = notice,
+                                canDelete = viewModel.adminAccess,
+                                onDelete = { deletingNotice = notice }
+                            )
+                        }
+                        if (state.data.size > 3) {
+                            item(key = "show_more_notices") {
+                                ShowMoreListButton(
+                                    expanded = showAllNotices,
+                                    totalCount = state.data.size,
+                                    testTag = "show_more_notices_button",
+                                    onClick = { showAllNotices = !showAllNotices }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Role-Specific Desk (Automatically updates live when member role changes)
+            if (!viewModel.adminAccess && currentRole == MemberRole.EDUCATOR) {
+                item {
+                    RoleCapabilityBannerCard(
+                        icon = Icons.Rounded.School,
+                        title = "Madarassatu Educator Access Active",
+                        description = "Your account has live faculty privileges: publish, edit, and archive Academy quiz questions and Madarassatu learning classes in the Programs tab, plus receive Leadership & Volunteer bulletins."
+                    )
+                }
+            } else if (!viewModel.adminAccess && currentRole == MemberRole.VOLUNTEER) {
+                item {
+                    RoleCapabilityBannerCard(
+                        icon = Icons.Rounded.VolunteerActivism,
+                        title = "Volunteer Service Team Active",
+                        description = "You receive Volunteer team briefings and instant push alerts for mosque community events, service drives, and emergency announcements."
+                    )
+                }
+            } else if (!viewModel.adminAccess && currentRole == MemberRole.TREASURER) {
+                val donationsList = (allDonationsState as? UiState.Success)?.data ?: emptyList()
+                val verifiedRaisedCents = donationsList
+                    .filter { it.status == "VERIFIED" || it.status == "RECORDED" }
+                    .sumOf { it.amountCents }
+                val pendingReceipts = donationsList.count { it.status == "PENDING_REVIEW" }
+
+                item {
+                    SectionHeader(
+                        title = "Baitul Mal Treasurer Desk",
+                        subtitle = "Live receipt verification, accounts & Nisab stewardship"
+                    )
+                }
+                item {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AdminKpiTile(
+                            label = "Verified Funds",
+                            value = formatMoneyFromCents(verifiedRaisedCents, paymentSettings.currencyCode.ifBlank { "XAF" }),
+                            modifier = Modifier.weight(1f)
+                        )
+                        AdminKpiTile(
+                            label = "Pending Receipts",
+                            value = "$pendingReceipts",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+                item {
+                    AdminPaymentConfigCard(
+                        settings = paymentSettings,
+                        onConfigure = { showPaymentSettingsDialog = true },
+                        onUpdateNisab = {
+                            viewModel.clearNisabError()
+                            showNisabDialog = true
+                        }
+                    )
+                }
+                item {
+                    SectionHeader(
+                        title = "Donations & Receipt Review",
+                        subtitle = if (pendingReceipts > 0) "$pendingReceipts pasted SMS receipt(s) awaiting review" else "Review USSD receipts to verify & credit campaigns"
+                    )
+                }
+                when (val dState = allDonationsState) {
+                    is UiState.Loading -> item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                    is UiState.Error -> item {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Payments,
+                            title = "Ledger unavailable",
+                            message = dState.message
+                        )
+                    }
+                    is UiState.Success -> {
+                        if (dState.data.isEmpty()) {
+                            item {
+                                EmptyStateCard(
+                                    icon = Icons.Rounded.Payments,
+                                    title = "No contributions submitted yet",
+                                    message = "When members pay and paste their USSD/SMS receipt, it appears here live for verification."
+                                )
+                            }
+                        } else {
+                            val visibleDonations = if (showAllDonations) dState.data else dState.data.take(3)
+                            items(visibleDonations, key = { "trs_don_${it.id}" }) { donation ->
+                                AdminDonationLedgerRow(
+                                    donation = donation,
+                                    canDelete = false,
+                                    onVerify = { reviewDonationTarget = donation to true },
+                                    onReject = { reviewDonationTarget = donation to false },
+                                    onDelete = {}
+                                )
+                            }
+                            if (dState.data.size > 3) {
+                                item(key = "show_more_trs_donations") {
+                                    ShowMoreListButton(
+                                        expanded = showAllDonations,
+                                        totalCount = dState.data.size,
+                                        testTag = "show_more_trs_donations_button",
+                                        onClick = { showAllDonations = !showAllDonations }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -582,7 +790,8 @@ fun ManageScreen(
                                 )
                             }
                         } else {
-                            items(aState.data, key = { "adm_app_${it.uid}" }) { req ->
+                            val visibleAdminReqs = if (showAllAdminRequests) aState.data else aState.data.take(3)
+                            items(visibleAdminReqs, key = { "adm_app_${it.uid}" }) { req ->
                                 AdminApprovalRequestCard(
                                     request = req,
                                     onApprove = { approveTargetRequest = req },
@@ -591,8 +800,19 @@ fun ManageScreen(
                                             req,
                                             "Your admin access request was declined at this time. Please contact mosque leadership for verification."
                                         )
-                                    }
+                                    },
+                                    onDelete = { deletingAdminRequest = req }
                                 )
+                            }
+                            if (aState.data.size > 3) {
+                                item(key = "show_more_admin_requests") {
+                                    ShowMoreListButton(
+                                        expanded = showAllAdminRequests,
+                                        totalCount = aState.data.size,
+                                        testTag = "show_more_admin_requests_button",
+                                        onClick = { showAllAdminRequests = !showAllAdminRequests }
+                                    )
+                                }
                             }
                         }
                     }
@@ -624,7 +844,8 @@ fun ManageScreen(
                                 )
                             }
                         } else {
-                            items(repState.data, key = { "rep_${it.id}" }) { report ->
+                            val visibleReports = if (showAllPostReports) repState.data else repState.data.take(3)
+                            items(visibleReports, key = { "rep_${it.id}" }) { report ->
                                 AdminPostReportCard(
                                     report = report,
                                     onRemovePost = { removeReportedPostTarget = report },
@@ -635,8 +856,19 @@ fun ManageScreen(
                                             resolutionNote = "Reviewed by admin; post complies with community guidelines.",
                                             removePost = false
                                         )
-                                    }
+                                    },
+                                    onDelete = { deletingPostReport = report }
                                 )
+                            }
+                            if (repState.data.size > 3) {
+                                item(key = "show_more_post_reports") {
+                                    ShowMoreListButton(
+                                        expanded = showAllPostReports,
+                                        totalCount = repState.data.size,
+                                        testTag = "show_more_post_reports_button",
+                                        onClick = { showAllPostReports = !showAllPostReports }
+                                    )
+                                }
                             }
                         }
                     }
@@ -669,12 +901,25 @@ fun ManageScreen(
                                 )
                             }
                         } else {
-                            items(dState.data.take(15), key = { "adm_don_${it.id}" }) { donation ->
+                            val visibleDonations = if (showAllDonations) dState.data else dState.data.take(3)
+                            items(visibleDonations, key = { "adm_don_${it.id}" }) { donation ->
                                 AdminDonationLedgerRow(
                                     donation = donation,
+                                    canDelete = true,
                                     onVerify = { reviewDonationTarget = donation to true },
-                                    onReject = { reviewDonationTarget = donation to false }
+                                    onReject = { reviewDonationTarget = donation to false },
+                                    onDelete = { deletingDonation = donation }
                                 )
+                            }
+                            if (dState.data.size > 3) {
+                                item(key = "show_more_adm_donations") {
+                                    ShowMoreListButton(
+                                        expanded = showAllDonations,
+                                        totalCount = dState.data.size,
+                                        testTag = "show_more_adm_donations_button",
+                                        onClick = { showAllDonations = !showAllDonations }
+                                    )
+                                }
                             }
                         }
                     }
@@ -706,13 +951,25 @@ fun ManageScreen(
                                 )
                             }
                         } else {
-                            items(rState.data, key = { "adm_req_${it.userId}_${it.id}" }) { req ->
+                            val visibleReqs = if (showAllServiceRequests) rState.data else rState.data.take(3)
+                            items(visibleReqs, key = { "adm_req_${it.userId}_${it.id}" }) { req ->
                                 AdminServiceRequestQueueCard(
                                     request = req,
                                     onUpdateStatus = { newStatus ->
                                         viewModel.updateServiceRequestStatus(req.userId, req.id, newStatus)
-                                    }
+                                    },
+                                    onDelete = { deletingServiceRequestAdmin = req }
                                 )
+                            }
+                            if (rState.data.size > 3) {
+                                item(key = "show_more_service_requests") {
+                                    ShowMoreListButton(
+                                        expanded = showAllServiceRequests,
+                                        totalCount = rState.data.size,
+                                        testTag = "show_more_service_requests_button",
+                                        onClick = { showAllServiceRequests = !showAllServiceRequests }
+                                    )
+                                }
                             }
                         }
                     }
@@ -743,13 +1000,24 @@ fun ManageScreen(
                                 )
                             }
                         } else {
-                            items(state.data, key = { it.id }) { member ->
+                            val visibleMembers = if (showAllMembers) state.data else state.data.take(3)
+                            items(visibleMembers, key = { it.id }) { member ->
                                 AdminMemberRoleRow(
                                     member = member,
                                     onRoleSelected = { newRole ->
                                         viewModel.updateMemberRole(member.userId, newRole)
                                     }
                                 )
+                            }
+                            if (state.data.size > 3) {
+                                item(key = "show_more_members") {
+                                    ShowMoreListButton(
+                                        expanded = showAllMembers,
+                                        totalCount = state.data.size,
+                                        testTag = "show_more_members_button",
+                                        onClick = { showAllMembers = !showAllMembers }
+                                    )
+                                }
                             }
                         }
                     }
@@ -876,10 +1144,119 @@ fun ManageScreen(
             }
         )
     }
+
+    deletingAttendance?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Attendance Check-In?",
+            message = "Remove your \"${target.activityTitle}\" (${target.dateLabel}) check-in?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingAttendance = null },
+            onConfirm = {
+                viewModel.deleteAttendance(target.id)
+                deletingAttendance = null
+            }
+        )
+    }
+
+    deletingNotice?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Internal Notice?",
+            message = "Remove \"${target.title}\" from the internal communications board?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingNotice = null },
+            onConfirm = {
+                viewModel.deleteInternalNotice(target.id)
+                deletingNotice = null
+            }
+        )
+    }
+
+    deletingAdminRequest?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Past Approval Record?",
+            message = "Remove ${target.displayName}'s ${target.status.lowercase()} admin application from the archive?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingAdminRequest = null },
+            onConfirm = {
+                viewModel.deleteAdminRequest(target.uid)
+                deletingAdminRequest = null
+            }
+        )
+    }
+
+    deletingPostReport?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Report Record?",
+            message = "Clear this ${target.status.lowercase()} moderation report from the queue?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingPostReport = null },
+            onConfirm = {
+                viewModel.deletePostReport(target.id)
+                deletingPostReport = null
+            }
+        )
+    }
+
+    deletingDonation?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Ledger Record?",
+            message = "Permanently remove this ${target.status.lowercase().replace('_', ' ')} donation record from the queue?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingDonation = null },
+            onConfirm = {
+                viewModel.deleteDonation(target.id)
+                deletingDonation = null
+            }
+        )
+    }
+
+    deletingServiceRequestAdmin?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Resolved Request?",
+            message = "Remove \"${target.subject}\" from the Ceremony & Aid queue?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingServiceRequestAdmin = null },
+            onConfirm = {
+                viewModel.deleteServiceRequest(target.userId, target.id)
+                deletingServiceRequestAdmin = null
+            }
+        )
+    }
 }
 
 @Composable
-private fun AttendanceRowCard(record: AttendanceRecord) {
+private fun ShowMoreListButton(
+    expanded: Boolean,
+    totalCount: Int,
+    previewCount: Int = 3,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = if (expanded) "Show less" else "Show all ($totalCount · +${totalCount - previewCount} more)",
+            style = MaterialTheme.typography.labelLarge
+        )
+    }
+}
+
+@Composable
+private fun AttendanceRowCard(
+    record: AttendanceRecord,
+    onDelete: () -> Unit
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -887,7 +1264,7 @@ private fun AttendanceRowCard(record: AttendanceRecord) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -915,12 +1292,26 @@ private fun AttendanceRowCard(record: AttendanceRecord) {
                     Text(record.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.testTag("delete_attendance_${record.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "Delete check-in",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun InternalNoticeCard(notice: InternalNotice) {
+private fun InternalNoticeCard(
+    notice: InternalNotice,
+    canDelete: Boolean,
+    onDelete: () -> Unit
+) {
     ElevatedCard(
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
@@ -939,7 +1330,21 @@ private fun InternalNoticeCard(notice: InternalNotice) {
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
-                Text(notice.dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(notice.dateLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (canDelete) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_notice_${notice.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete notice",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(6.dp))
             Text(notice.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -1140,12 +1545,65 @@ private fun PostNoticeDialog(
 }
 
 @Composable
+private fun RoleCapabilityBannerCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    description: String
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth().testTag("role_capability_banner"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun NotificationPreferencesCard(
     prayerAlertsEnabled: Boolean,
     feedAlertsEnabled: Boolean,
+    adhkarAlertsEnabled: Boolean,
+    dawahAlertsEnabled: Boolean,
     pushSyncReady: Boolean,
     onTogglePrayerAlerts: (Boolean) -> Unit,
-    onToggleFeedAlerts: (Boolean) -> Unit
+    onToggleFeedAlerts: (Boolean) -> Unit,
+    onToggleAdhkarAlerts: (Boolean) -> Unit,
+    onToggleDawahAlerts: (Boolean) -> Unit,
+    onPinQuranWidget: () -> Unit
 ) {
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -1169,15 +1627,15 @@ private fun NotificationPreferencesCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Realtime & Background Alerts",
+                        text = "Realtime & Offline Reminders",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (pushSyncReady) {
-                            "Push notifications registered · Delivers even when closed"
+                            "Online FCM push + offline daily alarms active"
                         } else {
-                            "Syncing background push (FCM) registration..."
+                            "Syncing background push (FCM) · Offline alarms ready"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (pushSyncReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1206,14 +1664,63 @@ private fun NotificationPreferencesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Announcements, Feed & Approvals", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Background push + live alerts when leadership or members post", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Morning & Evening Adhkar", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Offline daily dhikr alarms at 6:15 AM & 5:30 PM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = adhkarAlertsEnabled,
+                    onCheckedChange = onToggleAdhkarAlerts,
+                    modifier = Modifier.testTag("manage_adhkar_alerts_switch")
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Daily Da'wah Reminder", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Offline Hadith & wisdom reflection each day at 12:45 PM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = dawahAlertsEnabled,
+                    onCheckedChange = onToggleDawahAlerts,
+                    modifier = Modifier.testTag("manage_dawah_alerts_switch")
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Announcements, Role & Feed Push", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Role-targeted push + live alerts when closed or online", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = feedAlertsEnabled,
                     onCheckedChange = onToggleFeedAlerts,
                     modifier = Modifier.testTag("manage_feed_alerts_switch")
                 )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Home-Screen Qur'an Widget", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Pin rotating Arabic & English verses right on your home screen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FilledTonalButton(
+                    onClick = onPinQuranWidget,
+                    modifier = Modifier.testTag("manage_pin_quran_widget_button")
+                ) {
+                    Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Pin")
+                }
             }
         }
     }
@@ -1238,7 +1745,8 @@ private fun AdminCommandKpiGrid(
         modifier = Modifier.fillMaxWidth().testTag("admin_kpi_dashboard_card"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+            containerColor = DeepEmeraldCard,
+            contentColor = Color.White
         )
     ) {
         Column(
@@ -1249,24 +1757,29 @@ private fun AdminCommandKpiGrid(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Dashboard, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                Text("Live Command Metrics", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Dashboard, contentDescription = null, tint = ChampagneGold)
+                Text(
+                    text = "Live Command Metrics",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White
+                )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Members", "$membersCount", Modifier.weight(1f))
-                AdminKpiTile("Feed Posts", "$postsCount", Modifier.weight(1f))
+                AdminKpiTile("Members", "$membersCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile("Feed Posts", "$postsCount", Modifier.weight(1f), darkSurface = true)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Verified Raised", currencyText, Modifier.weight(1f))
-                AdminKpiTile("Pending Receipts", "$pendingReceiptsCount", Modifier.weight(1f))
+                AdminKpiTile("Verified Raised", currencyText, Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile("Pending Receipts", "$pendingReceiptsCount", Modifier.weight(1f), darkSurface = true)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Active Funds", "$activeCampaignsCount", Modifier.weight(1f))
-                AdminKpiTile("Pending Aid", "$pendingRequestsCount", Modifier.weight(1f))
+                AdminKpiTile("Active Funds", "$activeCampaignsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile("Pending Aid", "$pendingRequestsCount", Modifier.weight(1f), darkSurface = true)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Live Quiz Qs", "$academyQuestionsCount", Modifier.weight(1f))
-                AdminKpiTile("Open Reports", "$openReportsCount", Modifier.weight(1f))
+                AdminKpiTile("Live Quiz Qs", "$academyQuestionsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile("Open Reports", "$openReportsCount", Modifier.weight(1f), darkSurface = true)
             }
         }
     }
@@ -1366,7 +1879,8 @@ private fun AdminPaymentConfigCard(
 private fun AdminPostReportCard(
     report: PostReport,
     onRemovePost: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val reasonLabel = PostReportReason.safeValueOf(report.reason).label
     val statusBg = when (report.status) {
@@ -1401,11 +1915,25 @@ private fun AdminPostReportCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                InfoBadge(
-                    label = report.status,
-                    containerColor = statusBg,
-                    contentColor = statusFg
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    InfoBadge(
+                        label = report.status,
+                        containerColor = statusBg,
+                        contentColor = statusFg
+                    )
+                    if (report.status != "OPEN") {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_post_report_${report.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete report",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             }
             Text(
                 text = "Post by ${report.postAuthorName.ifBlank { "Member" }}",
@@ -1473,16 +2001,31 @@ private fun AdminPostReportCard(
 }
 
 @Composable
-private fun AdminKpiTile(label: String, value: String, modifier: Modifier = Modifier) {
+private fun AdminKpiTile(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    darkSurface: Boolean = false
+) {
     Surface(
         modifier = modifier,
-        shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surface
+        shape = RoundedCornerShape(14.dp),
+        color = if (darkSurface) Color(0xFF0F4838) else MaterialTheme.colorScheme.surface,
+        border = if (darkSurface) BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)) else null
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (darkSurface) EmeraldMutedText else MaterialTheme.colorScheme.onSurfaceVariant
+            )
             Spacer(modifier = Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = if (darkSurface) ChampagneGold else MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -1490,8 +2033,10 @@ private fun AdminKpiTile(label: String, value: String, modifier: Modifier = Modi
 @Composable
 private fun AdminDonationLedgerRow(
     donation: DonationRecord,
+    canDelete: Boolean,
     onVerify: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val displayCurrency = donation.currency.ifBlank { "USD" }
     val amount = remember(donation.amountCents, displayCurrency) {
@@ -1533,18 +2078,32 @@ private fun AdminDonationLedgerRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = amount,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    InfoBadge(
-                        label = donation.status.replace('_', ' '),
-                        containerColor = statusBg,
-                        contentColor = statusFg
-                    )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = amount,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        InfoBadge(
+                            label = donation.status.replace('_', ' '),
+                            containerColor = statusBg,
+                            contentColor = statusFg
+                        )
+                    }
+                    if (canDelete && donation.status != "PENDING_REVIEW" && donation.status != "RECORDED") {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_donation_${donation.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete donation record",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             }
             if (donation.transactionRef.isNotBlank()) {
@@ -1664,7 +2223,8 @@ private fun ReviewDonationReceiptDialog(
 @Composable
 private fun AdminServiceRequestQueueCard(
     request: ServiceRequest,
-    onUpdateStatus: (String) -> Unit
+    onUpdateStatus: (String) -> Unit,
+    onDelete: () -> Unit
 ) {
     ElevatedCard(
         shape = MaterialTheme.shapes.medium,
@@ -1680,19 +2240,33 @@ private fun AdminServiceRequestQueueCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 InfoBadge(label = ServiceRequestCategory.safeValueOf(request.category).label)
-                InfoBadge(
-                    label = request.status.replace('_', ' '),
-                    containerColor = if (request.status == "RESOLVED") {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.tertiaryContainer
-                    },
-                    contentColor = if (request.status == "RESOLVED") {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onTertiaryContainer
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    InfoBadge(
+                        label = request.status.replace('_', ' '),
+                        containerColor = if (request.status == "RESOLVED") {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.tertiaryContainer
+                        },
+                        contentColor = if (request.status == "RESOLVED") {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        }
+                    )
+                    if (request.status == "RESOLVED") {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_admin_service_request_${request.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete resolved request",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                )
+                }
             }
             Text(request.subject, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(request.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1721,7 +2295,8 @@ private fun AdminServiceRequestQueueCard(
 private fun AdminApprovalRequestCard(
     request: AdminAccessRequest,
     onApprove: () -> Unit,
-    onReject: () -> Unit
+    onReject: () -> Unit,
+    onDelete: () -> Unit
 ) {
     ElevatedCard(
         shape = MaterialTheme.shapes.medium,
@@ -1741,19 +2316,33 @@ private fun AdminApprovalRequestCard(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                InfoBadge(
-                    label = request.status,
-                    containerColor = when (request.status) {
-                        "APPROVED" -> MaterialTheme.colorScheme.primaryContainer
-                        "REJECTED" -> MaterialTheme.colorScheme.errorContainer
-                        else -> MaterialTheme.colorScheme.tertiaryContainer
-                    },
-                    contentColor = when (request.status) {
-                        "APPROVED" -> MaterialTheme.colorScheme.onPrimaryContainer
-                        "REJECTED" -> MaterialTheme.colorScheme.onErrorContainer
-                        else -> MaterialTheme.colorScheme.onTertiaryContainer
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    InfoBadge(
+                        label = request.status,
+                        containerColor = when (request.status) {
+                            "APPROVED" -> MaterialTheme.colorScheme.primaryContainer
+                            "REJECTED" -> MaterialTheme.colorScheme.errorContainer
+                            else -> MaterialTheme.colorScheme.tertiaryContainer
+                        },
+                        contentColor = when (request.status) {
+                            "APPROVED" -> MaterialTheme.colorScheme.onPrimaryContainer
+                            "REJECTED" -> MaterialTheme.colorScheme.onErrorContainer
+                            else -> MaterialTheme.colorScheme.onTertiaryContainer
+                        }
+                    )
+                    if (request.status != "PENDING") {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("delete_admin_request_${request.uid}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete past approval",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
-                )
+                }
             }
             Text(request.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(

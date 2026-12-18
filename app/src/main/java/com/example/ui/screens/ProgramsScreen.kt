@@ -26,6 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Handshake
@@ -43,6 +46,7 @@ import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -65,14 +69,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import android.widget.Toast
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.widget.QuranVerseWidgetHelper
 import com.example.data.AcademyQuestion
 import com.example.data.AcademySeedData
 import com.example.data.AcademyTopic
@@ -102,6 +109,9 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     // 0 = Qur'an Reader, 1 = Interactive Academy, 2 = Programs & Care
     var selectedSection by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val currentRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
+    val canManageEducation = currentRole.canManagePrograms || viewModel.adminAccess
 
     val programsState by viewModel.programsState.collectAsStateWithLifecycle()
     val enrollmentsState by viewModel.enrollmentsState.collectAsStateWithLifecycle()
@@ -124,6 +134,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     }
     var quranSearchQuery by remember { mutableStateOf("") }
     var showAllBookmarks by remember { mutableStateOf(false) }
+    var arabicFontSizeSp by remember { mutableIntStateOf(25) }
+    var showQuranTranslation by remember { mutableStateOf(true) }
     var bookmarkDialogTarget by remember { mutableStateOf<Triple<Int, String, QuranAyah>?>(null) }
     val listState = rememberLazyListState()
 
@@ -154,6 +166,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     var selectedAcademyTopic by remember { mutableStateOf<AcademyTopic?>(null) }
     var currentQuestionIndex by remember { mutableIntStateOf(0) }
     var selectedOptionIndex by remember { mutableStateOf<Int?>(null) }
+    var academySessionStreak by remember { mutableIntStateOf(0) }
+    var academyShuffleSeed by remember { mutableIntStateOf(0) }
     var isGeneratingAiQuestion by remember { mutableStateOf(false) }
     var aiQuestionError by remember { mutableStateOf<String?>(null) }
     var showCreateQuestionDialog by remember { mutableStateOf(false) }
@@ -168,14 +182,16 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
         liveAcademyQuestions,
         generatedAiQuestions.size,
         selectedAcademyTopic,
-        viewModel.adminAccess,
-        showArchivedQuestions
+        canManageEducation,
+        showArchivedQuestions,
+        academyShuffleSeed
     ) {
         val visibleLive = liveAcademyQuestions.filter {
-            it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedQuestions)
+            it.status != "ARCHIVED" || (canManageEducation && showArchivedQuestions)
         }
-        val all = generatedAiQuestions + visibleLive + AcademySeedData.starterQuestions
-        if (selectedAcademyTopic == null) all else all.filter { it.topic == selectedAcademyTopic?.name }
+        val base = generatedAiQuestions + visibleLive + AcademySeedData.starterQuestions
+        val filtered = if (selectedAcademyTopic == null) base else base.filter { it.topic == selectedAcademyTopic?.name }
+        if (academyShuffleSeed == 0) filtered else filtered.shuffled(java.util.Random(academyShuffleSeed.toLong()))
     }
 
     var selectedTrack by remember { mutableStateOf<LearningTrack?>(null) }
@@ -184,8 +200,10 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     var editingProgram by remember { mutableStateOf<LearningProgram?>(null) }
     var deletingProgram by remember { mutableStateOf<LearningProgram?>(null) }
     var showArchivedPrograms by remember { mutableStateOf(false) }
+    var showHandbooks by remember { mutableStateOf(false) }
     var showCreateInitiativeDialog by remember { mutableStateOf(false) }
     var showRequestDialog by remember { mutableStateOf(false) }
+    var deletingServiceRequest by remember { mutableStateOf<ServiceRequest?>(null) }
     var requestInitialCategory by remember { mutableStateOf(ServiceRequestCategory.NIKAH) }
 
     val enrollments = (enrollmentsState as? UiState.Success)?.data ?: emptyList()
@@ -299,6 +317,10 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     onSearchChange = { quranSearchQuery = it },
                     selectedReciter = selectedReciter,
                     onSelectReciter = { viewModel.setReciter(it) },
+                    arabicFontSizeSp = arabicFontSizeSp,
+                    onFontSizeChange = { arabicFontSizeSp = it },
+                    showTranslation = showQuranTranslation,
+                    onToggleTranslation = { showQuranTranslation = !showQuranTranslation },
                     onOpenSurah = { number ->
                         viewModel.openSurah(number)
                         scope.launch { listState.scrollToItem(0) }
@@ -333,10 +355,19 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     },
                     onToggleAyahAudio = { surahNum, surahName, ayah, playlist ->
                         audioController.toggleAyah(ayah, surahNum, surahName, playlist)
+                    },
+                    onPinWidget = {
+                        if (!QuranVerseWidgetHelper.requestPinWidget(context)) {
+                            Toast.makeText(
+                                context,
+                                "Long-press your home screen and open Widgets -> Masjid Umar to pin Qur'an verses.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
                     }
                 )
             } else if (selectedSection == 1) {
-                if (viewModel.adminAccess && archivedQuestionCount > 0) {
+                if (canManageEducation && archivedQuestionCount > 0) {
                     item {
                         FilterChip(
                             selected = showArchivedQuestions,
@@ -366,18 +397,32 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     },
                     currentIndex = currentQuestionIndex,
                     selectedOptionIndex = selectedOptionIndex,
+                    sessionStreak = academySessionStreak,
                     isGeneratingAi = isGeneratingAiQuestion,
                     aiError = aiQuestionError,
-                    isAdmin = viewModel.adminAccess,
+                    isAdmin = canManageEducation,
+                    canDelete = viewModel.adminAccess,
                     onSelectAnswer = { question, optionIdx ->
                         selectedOptionIndex = optionIdx
+                        val isCorrect = optionIdx.toLong() == question.correctIndex
+                        academySessionStreak = if (isCorrect) academySessionStreak + 1 else 0
                         viewModel.recordAcademyAnswer(
                             topic = AcademyTopic.safeValueOf(question.topic),
-                            isCorrect = optionIdx.toLong() == question.correctIndex
+                            isCorrect = isCorrect
                         )
+                    },
+                    onPreviousQuestion = {
+                        val size = mergedAcademyQuestions.size.coerceAtLeast(1)
+                        currentQuestionIndex = (currentQuestionIndex - 1 + size) % size
+                        selectedOptionIndex = null
                     },
                     onNextQuestion = {
                         currentQuestionIndex += 1
+                        selectedOptionIndex = null
+                    },
+                    onShuffleDeck = {
+                        academyShuffleSeed += 1
+                        currentQuestionIndex = 0
                         selectedOptionIndex = null
                     },
                     onEditQuestion = { editingQuestion = it },
@@ -427,7 +472,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(Color(0x33090C0F), Color(0xD80D6E4E))
+                                        colors = listOf(Color(0x44071E17), Color(0xE00B3B2E))
                                     )
                                 )
                         )
@@ -488,9 +533,9 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 item {
                     SectionHeader(
                         title = "Enrolled Class Catalog",
-                        subtitle = "Live classes managed by mosque administrators",
-                        actionLabel = if (viewModel.adminAccess) "Add Class" else null,
-                        onActionClick = if (viewModel.adminAccess) {
+                        subtitle = if (canManageEducation) "Managed live by Educators & Admins" else "Live classes managed by Madarassatu faculty",
+                        actionLabel = if (canManageEducation) "Add Class" else null,
+                        onActionClick = if (canManageEducation) {
                             { showCreateProgramDialog = true }
                         } else null
                     )
@@ -528,14 +573,14 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     is UiState.Success -> {
                         val archivedPrograms = state.data.count { it.status == "ARCHIVED" }
                         val visiblePrograms = state.data.filter {
-                            it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedPrograms)
+                            it.status != "ARCHIVED" || (canManageEducation && showArchivedPrograms)
                         }
                         val filtered = if (selectedTrack == null) {
                             visiblePrograms
                         } else {
                             visiblePrograms.filter { it.track == selectedTrack?.name }
                         }
-                        if (viewModel.adminAccess && archivedPrograms > 0) {
+                        if (canManageEducation && archivedPrograms > 0) {
                             item {
                                 FilterChip(
                                     selected = showArchivedPrograms,
@@ -555,8 +600,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.AutoStories,
                                     title = "No live classes posted yet",
-                                    message = "Admins publish Madarassatu L-Ummah cohorts, Tajweed tracks, and circle schedules here.",
-                                    action = if (viewModel.adminAccess) {
+                                    message = "Educators and Admins publish Madarassatu L-Ummah cohorts, Tajweed tracks, and circle schedules here.",
+                                    action = if (canManageEducation) {
                                         {
                                             FilledTonalButton(
                                                 onClick = { showCreateProgramDialog = true },
@@ -575,7 +620,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 LearningProgramCard(
                                     program = program,
                                     enrolled = enrolledIds.contains(program.id),
-                                    isAdmin = viewModel.adminAccess,
+                                    isAdmin = canManageEducation,
+                                    canDelete = viewModel.adminAccess,
                                     onEnroll = { viewModel.enrollInProgram(program) },
                                     onEdit = { editingProgram = program },
                                     onToggleClose = {
@@ -593,59 +639,63 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     }
                 }
 
-                // Study Materials
+                // Collapsible Handbooks & Guides (keeps Programs tab clean & uncluttered)
                 item {
                     SectionHeader(
                         title = "Handbooks & Guides",
-                        subtitle = "Reference packs for families and students"
+                        subtitle = "Reference packs for families and students",
+                        actionLabel = if (showHandbooks) "Hide" else "Show (${MosqueInfoData.studyMaterials.size})",
+                        onActionClick = { showHandbooks = !showHandbooks }
                     )
                 }
 
-                items(MosqueInfoData.studyMaterials) { material ->
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        tonalElevation = 1.dp,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalAlignment = Alignment.Top
+                if (showHandbooks) {
+                    items(MosqueInfoData.studyMaterials) { material ->
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                verticalAlignment = Alignment.Top
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MenuBook,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .background(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.shapes.small),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    InfoBadge(
-                                        label = material.category,
-                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    )
-                                    Text(
-                                        text = material.formatLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    Icon(
+                                        imageVector = Icons.Rounded.MenuBook,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
                                     )
                                 }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(material.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-                                Text(material.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        InfoBadge(
+                                            label = material.category,
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                        Text(
+                                            text = material.formatLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(material.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(material.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
                             }
                         }
                     }
@@ -670,7 +720,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        colors = listOf(Color(0x33090C0F), Color(0xDA1565A8))
+                                        colors = listOf(Color(0x44071E17), Color(0xE00B3B2E))
                                     )
                                 )
                         )
@@ -813,7 +863,10 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                         )
                     }
                     items(myRequests, key = { it.id }) { request ->
-                        ServiceRequestCard(request)
+                        ServiceRequestCard(
+                            request = request,
+                            onDelete = { deletingServiceRequest = request }
+                        )
                     }
                 }
             }
@@ -966,6 +1019,19 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 deletingQuestion = null
                 currentQuestionIndex = 0
                 selectedOptionIndex = null
+            }
+        )
+    }
+
+    deletingServiceRequest?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Service Request?",
+            message = "Permanently remove \"${target.subject}\" from your confidential requests?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingServiceRequest = null },
+            onConfirm = {
+                viewModel.deleteServiceRequest(target.userId.ifBlank { viewModel.currentUserId }, target.id)
+                deletingServiceRequest = null
             }
         )
     }
@@ -1133,6 +1199,7 @@ private fun LearningProgramCard(
     program: LearningProgram,
     enrolled: Boolean,
     isAdmin: Boolean,
+    canDelete: Boolean = isAdmin,
     onEnroll: () -> Unit,
     onEdit: () -> Unit,
     onToggleClose: () -> Unit,
@@ -1194,6 +1261,7 @@ private fun LearningProgramCard(
                             tagPrefix = "program_${program.id}",
                             status = program.status,
                             supportsCloseToggle = true,
+                            canDelete = canDelete,
                             onEdit = onEdit,
                             onToggleClose = onToggleClose,
                             onToggleArchive = onToggleArchive,
@@ -1307,29 +1375,50 @@ private fun InitiativeCard(
 }
 
 @Composable
-private fun ServiceRequestCard(request: ServiceRequest) {
+private fun ServiceRequestCard(
+    request: ServiceRequest,
+    onDelete: () -> Unit
+) {
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        tonalElevation = 1.dp,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoBadge(label = ServiceRequestCategory.safeValueOf(request.category).label)
-                InfoBadge(
-                    label = request.status.replace('_', ' '),
-                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    InfoBadge(label = ServiceRequestCategory.safeValueOf(request.category).label)
+                    InfoBadge(
+                        label = request.status.replace('_', ' '),
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("delete_my_service_request_${request.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = "Delete request ${request.subject}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(request.subject, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Text(request.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(modifier = Modifier.height(6.dp))
+            Column(modifier = Modifier.padding(end = 8.dp)) {
+                Text(request.subject, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Text(request.details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }

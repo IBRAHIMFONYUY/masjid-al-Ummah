@@ -34,7 +34,8 @@ data class LivePrayerData(
 data class NextPrayerCountdown(
     val name: String,
     val timeLabel: String,
-    val countdownText: String
+    val countdownText: String,
+    val shortCountdownText: String = countdownText
 )
 
 class PrayerTimesService(private val context: Context) {
@@ -50,6 +51,9 @@ class PrayerTimesService(private val context: Context) {
         private val KEY_CACHED_JSON = stringPreferencesKey("prayer_cached_json")
         private val KEY_PRAYER_ALERTS = booleanPreferencesKey("prayer_alerts_enabled")
         private val KEY_FEED_ALERTS = booleanPreferencesKey("feed_alerts_enabled")
+        private val KEY_ADHKAR_ALERTS = booleanPreferencesKey("adhkar_alerts_enabled")
+        private val KEY_DAWAH_ALERTS = booleanPreferencesKey("dawah_alerts_enabled")
+        private val KEY_SAVED_ROLE = stringPreferencesKey("saved_member_role")
         private val KEY_DEVICE_ID = stringPreferencesKey("fcm_device_install_id")
 
         const val DEFAULT_CITY = "Yaounde"
@@ -85,6 +89,29 @@ class PrayerTimesService(private val context: Context) {
 
     suspend fun setFeedAlertsEnabled(enabled: Boolean) {
         context.masjidPrefs.edit { it[KEY_FEED_ALERTS] = enabled }
+    }
+
+    suspend fun getAdhkarAlertsEnabled(): Boolean =
+        context.masjidPrefs.data.first()[KEY_ADHKAR_ALERTS] ?: true
+
+    suspend fun setAdhkarAlertsEnabled(enabled: Boolean) {
+        context.masjidPrefs.edit { it[KEY_ADHKAR_ALERTS] = enabled }
+    }
+
+    suspend fun getDawahAlertsEnabled(): Boolean =
+        context.masjidPrefs.data.first()[KEY_DAWAH_ALERTS] ?: true
+
+    suspend fun setDawahAlertsEnabled(enabled: Boolean) {
+        context.masjidPrefs.edit { it[KEY_DAWAH_ALERTS] = enabled }
+    }
+
+    suspend fun getSavedRole(): MemberRole {
+        val raw = context.masjidPrefs.data.first()[KEY_SAVED_ROLE]
+        return MemberRole.safeValueOf(raw)
+    }
+
+    suspend fun saveUserRole(role: MemberRole) {
+        context.masjidPrefs.edit { it[KEY_SAVED_ROLE] = role.name }
     }
 
     /**
@@ -259,6 +286,16 @@ class PrayerTimesService(private val context: Context) {
         val mins = (totalSec % 3600L) / 60L
         val secs = totalSec % 60L
         val text = String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
-        return NextPrayerCountdown(name = name, timeLabel = timeLabel, countdownText = text)
+        val shortText = when {
+            hours > 0L -> "in ${hours}h ${mins}m"
+            mins > 0L -> "in ${mins}m"
+            else -> "now"
+        }
+        return NextPrayerCountdown(
+            name = name,
+            timeLabel = timeLabel,
+            countdownText = text,
+            shortCountdownText = shortText
+        )
     }
 }

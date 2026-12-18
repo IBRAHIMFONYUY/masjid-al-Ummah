@@ -8,6 +8,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.MediaController
 import android.widget.VideoView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +54,8 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ZoomOutMap
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +74,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,12 +93,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.ChampagneGold
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.example.data.FeedCategory
 import com.example.data.FeedMediaType
 import com.example.data.FeedPost
 import com.example.data.MediaUtils
+import com.example.data.MemberRole
 import com.example.data.PostReportReason
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
@@ -113,11 +119,13 @@ fun FeedScreen(
 
     var selectedCategory by remember { mutableStateOf<FeedCategory?>(null) }
     var showComposer by remember { mutableStateOf(false) }
+    var editingPost by remember { mutableStateOf<FeedPost?>(null) }
+    var lightboxPost by remember { mutableStateOf<FeedPost?>(null) }
     var commentTargetPost by remember { mutableStateOf<FeedPost?>(null) }
     var reportTargetPost by remember { mutableStateOf<FeedPost?>(null) }
     var deleteTargetPost by remember { mutableStateOf<FeedPost?>(null) }
     var activeYouTubeId by remember { mutableStateOf<String?>(null) }
-    var activeVideoUrl by remember { mutableStateOf<String?>(null) }
+    var activeVideoPost by remember { mutableStateOf<FeedPost?>(null) }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -289,10 +297,12 @@ fun FeedScreen(
                                 post = post,
                                 viewModel = viewModel,
                                 onCommentClick = { commentTargetPost = post },
+                                onEditClick = { editingPost = post },
                                 onReportClick = { reportTargetPost = post },
                                 onDeleteClick = { deleteTargetPost = post },
+                                onOpenImage = { lightboxPost = post },
                                 onPlayYouTube = { videoId -> activeYouTubeId = videoId },
-                                onPlayVideo = { url -> activeVideoUrl = url },
+                                onPlayVideo = { target -> activeVideoPost = target },
                                 onShareClick = {
                                     viewModel.incrementShareCount(post.id)
                                     val shareText = buildString {
@@ -315,14 +325,31 @@ fun FeedScreen(
         }
     }
 
-    if (showComposer) {
-        CreateFeedPostDialog(
-            onDismiss = { showComposer = false },
-            onDraftWithGemini = { topic -> viewModel.draftFeedPostWithGemini(topic) },
-            onSubmit = { title, content, category, mediaType, mediaUrl, imageBase64 ->
-                viewModel.createFeedPost(title, content, category, mediaType, mediaUrl, imageBase64)
+    if (showComposer || editingPost != null) {
+        val currentEdit = editingPost
+        FeedPostEditorDialog(
+            initialPost = currentEdit,
+            onDismiss = {
                 showComposer = false
+                editingPost = null
+            },
+            onDraftWithGemini = { topic -> viewModel.draftFeedPostWithGemini(topic) },
+            onSubmit = { title, content, category, mediaType, mediaUrl, imageBase64, videoBase64 ->
+                if (currentEdit == null) {
+                    viewModel.createFeedPost(title, content, category, mediaType, mediaUrl, imageBase64, videoBase64)
+                } else {
+                    viewModel.updateFeedPost(currentEdit.id, title, content, category, mediaType, mediaUrl, imageBase64, videoBase64)
+                }
+                showComposer = false
+                editingPost = null
             }
+        )
+    }
+
+    lightboxPost?.let { post ->
+        MediaImageViewerDialog(
+            post = post,
+            onDismiss = { lightboxPost = null }
         )
     }
 
@@ -341,10 +368,10 @@ fun FeedScreen(
         )
     }
 
-    activeVideoUrl?.let { url ->
+    activeVideoPost?.let { post ->
         DirectVideoPlayerDialog(
-            videoUrl = url,
-            onDismiss = { activeVideoUrl = null }
+            post = post,
+            onDismiss = { activeVideoPost = null }
         )
     }
 
@@ -391,16 +418,21 @@ private fun FeedPostCard(
     post: FeedPost,
     viewModel: MasjidViewModel,
     onCommentClick: () -> Unit,
+    onEditClick: () -> Unit,
     onReportClick: () -> Unit,
     onDeleteClick: () -> Unit,
+    onOpenImage: () -> Unit,
     onPlayYouTube: (String) -> Unit,
-    onPlayVideo: (String) -> Unit,
+    onPlayVideo: (FeedPost) -> Unit,
     onShareClick: () -> Unit
 ) {
     val likedByMe by viewModel.observeLikedByMe(post.id).collectAsStateWithLifecycle(initialValue = false)
-    val isAdminAuthor = post.authorRole == "ADMIN"
-    val canDelete = viewModel.adminAccess || post.authorId == viewModel.currentUserId
-    val canReport = post.authorId != viewModel.currentUserId
+    val authorRole = MemberRole.safeValueOf(post.authorRole)
+    val isAdminAuthor = authorRole == MemberRole.ADMIN
+    val isAuthor = post.authorId == viewModel.currentUserId
+    val canEdit = isAuthor || viewModel.adminAccess
+    val canDelete = viewModel.adminAccess || isAuthor
+    val canReport = !isAuthor
     val mediaType = FeedMediaType.safeValueOf(post.mediaType)
     val base64Bitmap = remember(post.imageBase64) {
         if (post.imageBase64.isNotBlank()) MediaUtils.decodeBase64ToBitmap(post.imageBase64) else null
@@ -445,7 +477,7 @@ private fun FeedPostCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
                             text = post.authorName,
@@ -460,6 +492,18 @@ private fun FeedPostCard(
                                 tint = MaterialTheme.colorScheme.secondary,
                                 modifier = Modifier.size(16.dp)
                             )
+                        } else if (authorRole != MemberRole.MEMBER) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer
+                            ) {
+                                Text(
+                                    text = authorRole.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                     }
                     Row(
@@ -477,6 +521,19 @@ private fun FeedPostCard(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (canEdit) {
+                        IconButton(
+                            onClick = onEditClick,
+                            modifier = Modifier.testTag("edit_post_button_${post.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Edit post",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
                     if (canReport) {
                         IconButton(
                             onClick = onReportClick,
@@ -523,31 +580,131 @@ private fun FeedPostCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Attached Media Rendering (Photo Picker Base64, Image URL, YouTube Stream, Direct Video Stream)
+            // Attached Media Rendering (Inline Video, Photo Picker Base64, Image URL, YouTube Stream, Video URL)
+            val hasInlineVideo = post.videoBase64.isNotBlank()
             when {
+                hasInlineVideo || (mediaType == FeedMediaType.VIDEO && post.mediaUrl.isNotBlank()) -> {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(190.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF071A14))
+                            .clickable { onPlayVideo(post) }
+                            .testTag("play_video_${post.id}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (base64Bitmap != null) {
+                            Image(
+                                bitmap = base64Bitmap.asImageBitmap(),
+                                contentDescription = post.title.ifBlank { "Video preview" },
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(Color(0x66062018))
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0xE60B3B2E),
+                            modifier = Modifier.size(58.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play video clip",
+                                    tint = ChampagneGold,
+                                    modifier = Modifier.size(34.dp)
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xCC0B3B2E),
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(10.dp)
+                        ) {
+                            Text(
+                                text = if (hasInlineVideo) "Community Video · Tap to play" else "Video · Tap to stream",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
                 base64Bitmap != null -> {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Image(
-                        bitmap = base64Bitmap.asImageBitmap(),
-                        contentDescription = post.title.ifBlank { "Community photo" },
-                        contentScale = ContentScale.Crop,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 280.dp)
                             .clip(RoundedCornerShape(14.dp))
-                    )
+                            .clickable(onClick = onOpenImage)
+                            .testTag("open_image_${post.id}")
+                    ) {
+                        Image(
+                            bitmap = base64Bitmap.asImageBitmap(),
+                            contentDescription = post.title.ifBlank { "Community photo — tap to expand" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xB80B3B2E),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text("Tap to view", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                            }
+                        }
+                    }
                 }
                 mediaType == FeedMediaType.IMAGE && post.mediaUrl.isNotBlank() -> {
                     Spacer(modifier = Modifier.height(12.dp))
-                    AsyncImage(
-                        model = post.mediaUrl,
-                        contentDescription = post.title.ifBlank { "Attached image" },
-                        contentScale = ContentScale.Crop,
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 280.dp)
                             .clip(RoundedCornerShape(14.dp))
-                    )
+                            .clickable(onClick = onOpenImage)
+                            .testTag("open_image_${post.id}")
+                    ) {
+                        AsyncImage(
+                            model = post.mediaUrl,
+                            contentDescription = post.title.ifBlank { "Attached image — tap to expand" },
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xB80B3B2E),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.ZoomOutMap, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text("Tap to view", style = MaterialTheme.typography.labelSmall, color = Color.White)
+                            }
+                        }
+                    }
                 }
                 mediaType == FeedMediaType.YOUTUBE && post.mediaUrl.isNotBlank() -> {
                     val ytId = remember(post.mediaUrl) { MediaUtils.extractYouTubeVideoId(post.mediaUrl) }
@@ -571,25 +728,25 @@ private fun FeedPostCard(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(Color(0x55000000))
+                                    .background(Color(0x55062018))
                             )
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xE60D1114),
+                                color = Color(0xE60B3B2E),
                                 modifier = Modifier.size(58.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Rounded.PlayArrow,
                                         contentDescription = "Play YouTube video",
-                                        tint = Color.White,
+                                        tint = ChampagneGold,
                                         modifier = Modifier.size(34.dp)
                                     )
                                 }
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
-                                color = Color(0xCC0D1114),
+                                color = Color(0xCC0B3B2E),
                                 modifier = Modifier
                                     .align(Alignment.BottomStart)
                                     .padding(10.dp)
@@ -601,36 +758,6 @@ private fun FeedPostCard(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
-                        }
-                    }
-                }
-                mediaType == FeedMediaType.VIDEO && post.mediaUrl.isNotBlank() -> {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Surface(
-                        onClick = { onPlayVideo(post.mediaUrl) },
-                        shape = RoundedCornerShape(14.dp),
-                        color = Color(0xFF0D1114),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(140.dp)
-                            .testTag("play_video_${post.id}")
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayCircle,
-                                contentDescription = "Stream video",
-                                tint = Color.White,
-                                modifier = Modifier.size(48.dp)
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            Text(
-                                text = "Tap to stream video",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.9f)
-                            )
                         }
                     }
                 }
@@ -691,10 +818,99 @@ private fun FeedPostCard(
 }
 
 @Composable
+private fun MediaImageViewerDialog(
+    post: FeedPost,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    val base64Bitmap = remember(post.imageBase64) {
+        if (post.imageBase64.isNotBlank()) MediaUtils.decodeBase64ToBitmap(post.imageBase64) else null
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color(0xFF071A14)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = post.title.ifBlank { post.authorName },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${post.authorName} · ${post.dateLabel}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.7f)
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close viewer", tint = Color.White)
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when {
+                        base64Bitmap != null -> {
+                            Image(
+                                bitmap = base64Bitmap.asImageBitmap(),
+                                contentDescription = post.title.ifBlank { "Community photo" },
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                        post.mediaUrl.isNotBlank() -> {
+                            AsyncImage(
+                                model = post.mediaUrl,
+                                contentDescription = post.title.ifBlank { "Post image" },
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFF0D261E),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = post.content,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color.White.copy(alpha = 0.92f),
+                        modifier = Modifier.padding(14.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun YouTubePlayerDialog(
     videoId: String,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     Dialog(
         onDismissRequest = onDismiss,
@@ -705,7 +921,7 @@ private fun YouTubePlayerDialog(
                 .fillMaxWidth()
                 .padding(16.dp),
             shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF090C0F)
+            color = Color(0xFF071A14)
         ) {
             Column {
                 Row(
@@ -733,11 +949,21 @@ private fun YouTubePlayerDialog(
                         WebView(ctx).apply {
                             settings.javaScriptEnabled = true
                             settings.domStorageEnabled = true
+                            settings.loadWithOverviewMode = true
+                            settings.useWideViewPort = true
                             settings.mediaPlaybackRequiresUserGesture = false
                             settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                            settings.userAgentString =
+                                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                             webChromeClient = WebChromeClient()
                             webViewClient = WebViewClient()
-                            loadUrl(MediaUtils.youTubeEmbedUrl(videoId))
+                            loadDataWithBaseURL(
+                                "https://www.youtube.com",
+                                MediaUtils.youTubeEmbedHtml(videoId),
+                                "text/html",
+                                "utf-8",
+                                null
+                            )
                         }
                     },
                     onRelease = { webView ->
@@ -748,6 +974,15 @@ private fun YouTubePlayerDialog(
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
                 )
+                TextButton(
+                    onClick = {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$videoId"))
+                        runCatching { context.startActivity(intent) }
+                    },
+                    modifier = Modifier.align(Alignment.End).padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Text("Trouble loading? Open in YouTube app", color = ChampagneGold)
+                }
             }
         }
     }
@@ -755,9 +990,26 @@ private fun YouTubePlayerDialog(
 
 @Composable
 private fun DirectVideoPlayerDialog(
-    videoUrl: String,
+    post: FeedPost,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    var resolvedUri by remember(post.id, post.videoBase64, post.mediaUrl) {
+        mutableStateOf<Uri?>(
+            if (post.videoBase64.isBlank() && post.mediaUrl.isNotBlank()) Uri.parse(post.mediaUrl) else null
+        )
+    }
+    var loadError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(post.id, post.videoBase64) {
+        if (post.videoBase64.isNotBlank()) {
+            MediaUtils.writeBase64VideoToTempFile(context, post.videoBase64, post.id)
+                .onSuccess { file -> resolvedUri = Uri.fromFile(file) }
+                .onFailure { err -> loadError = err.localizedMessage ?: "Unable to prepare video clip." }
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -767,7 +1019,7 @@ private fun DirectVideoPlayerDialog(
                 .fillMaxWidth()
                 .padding(16.dp),
             shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF090C0F)
+            color = Color(0xFF071A14)
         ) {
             Column {
                 Row(
@@ -777,45 +1029,80 @@ private fun DirectVideoPlayerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Video Stream", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(
+                        text = post.title.ifBlank { "Community Video" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        modifier = Modifier.weight(1f)
+                    )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close video", tint = Color.White)
                     }
                 }
-                AndroidView(
-                    factory = { ctx ->
-                        VideoView(ctx).apply {
-                            val controller = MediaController(ctx)
-                            controller.setAnchorView(this)
-                            setMediaController(controller)
-                            setVideoURI(Uri.parse(videoUrl))
-                            setOnPreparedListener { start() }
+                when {
+                    loadError != null -> {
+                        Text(
+                            text = loadError ?: "",
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
+                    resolvedUri == null -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(color = Color.White)
                         }
-                    },
-                    onRelease = { it.stopPlayback() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                )
+                    }
+                    else -> {
+                        val playUri = resolvedUri!!
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val controller = MediaController(ctx)
+                                    controller.setAnchorView(this)
+                                    setMediaController(controller)
+                                    setVideoURI(playUri)
+                                    setOnPreparedListener { start() }
+                                    setOnErrorListener { _, _, _ ->
+                                        loadError = "Unable to stream this video clip."
+                                        true
+                                    }
+                                }
+                            },
+                            onRelease = { it.stopPlayback() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(16f / 9f)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun CreateFeedPostDialog(
+private fun FeedPostEditorDialog(
+    initialPost: FeedPost? = null,
     onDismiss: () -> Unit,
     onDraftWithGemini: suspend (String) -> Result<String>,
-    onSubmit: (String, String, FeedCategory, FeedMediaType, String, String) -> Unit
+    onSubmit: (String, String, FeedCategory, FeedMediaType, String, String, String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(FeedCategory.REMINDER) }
-    var mediaType by remember { mutableStateOf(FeedMediaType.NONE) }
-    var mediaUrl by remember { mutableStateOf("") }
-    var imageBase64 by remember { mutableStateOf("") }
+    val isEditing = initialPost != null
+    var title by remember(initialPost?.id) { mutableStateOf(initialPost?.title ?: "") }
+    var content by remember(initialPost?.id) { mutableStateOf(initialPost?.content ?: "") }
+    var category by remember(initialPost?.id) { mutableStateOf(FeedCategory.safeValueOf(initialPost?.category)) }
+    var mediaType by remember(initialPost?.id) { mutableStateOf(FeedMediaType.safeValueOf(initialPost?.mediaType)) }
+    var mediaUrl by remember(initialPost?.id) { mutableStateOf(initialPost?.mediaUrl ?: "") }
+    var imageBase64 by remember(initialPost?.id) { mutableStateOf(initialPost?.imageBase64 ?: "") }
+    var videoBase64 by remember(initialPost?.id) { mutableStateOf(initialPost?.videoBase64 ?: "") }
     var isCompressing by remember { mutableStateOf(false) }
     var isDrafting by remember { mutableStateOf(false) }
     var statusError by remember { mutableStateOf<String?>(null) }
@@ -830,11 +1117,34 @@ private fun CreateFeedPostDialog(
                 MediaUtils.compressUriToBase64(context, uri)
                     .onSuccess { b64 ->
                         imageBase64 = b64
+                        videoBase64 = ""
                         mediaUrl = ""
                         mediaType = FeedMediaType.IMAGE
                     }
                     .onFailure { err ->
                         statusError = err.localizedMessage ?: "Could not load selected photo."
+                    }
+                isCompressing = false
+            }
+        }
+    }
+
+    val videoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            isCompressing = true
+            statusError = null
+            scope.launch {
+                MediaUtils.readCompactVideoToBase64(context, uri)
+                    .onSuccess { (vidB64, thumbB64) ->
+                        videoBase64 = vidB64
+                        imageBase64 = thumbB64
+                        mediaUrl = ""
+                        mediaType = FeedMediaType.VIDEO
+                    }
+                    .onFailure { err ->
+                        statusError = err.localizedMessage ?: "Could not prepare selected video clip."
                     }
                 isCompressing = false
             }
@@ -849,12 +1159,17 @@ private fun CreateFeedPostDialog(
         FeedMediaType.NONE -> true
         FeedMediaType.IMAGE -> imageBase64.isNotBlank() || MediaUtils.isSafeHttpsUrl(mediaUrl)
         FeedMediaType.YOUTUBE -> MediaUtils.extractYouTubeVideoId(mediaUrl) != null
-        FeedMediaType.VIDEO -> MediaUtils.isSafeHttpsUrl(mediaUrl)
+        FeedMediaType.VIDEO -> videoBase64.isNotBlank() || MediaUtils.isSafeHttpsUrl(mediaUrl)
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Community Post", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                text = if (isEditing) "Edit Community Post" else "Create Community Post",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -897,6 +1212,9 @@ private fun CreateFeedPostDialog(
                                 if (type == FeedMediaType.NONE) {
                                     mediaUrl = ""
                                     imageBase64 = ""
+                                    videoBase64 = ""
+                                } else if (type != FeedMediaType.VIDEO) {
+                                    videoBase64 = ""
                                 }
                             },
                             label = { Text(type.label) }
@@ -932,6 +1250,9 @@ private fun CreateFeedPostDialog(
                                 .height(140.dp)
                                 .clip(RoundedCornerShape(10.dp))
                         )
+                        TextButton(onClick = { imageBase64 = "" }) {
+                            Text("Remove selected photo")
+                        }
                     } else {
                         OutlinedTextField(
                             value = mediaUrl,
@@ -945,20 +1266,68 @@ private fun CreateFeedPostDialog(
                     OutlinedTextField(
                         value = mediaUrl,
                         onValueChange = { mediaUrl = it },
-                        label = { Text("YouTube URL (watch, youtu.be, shorts)") },
+                        label = { Text("YouTube URL (watch, youtu.be, shorts, live)") },
                         singleLine = true,
                         isError = mediaUrl.isNotBlank() && !urlValid,
                         modifier = Modifier.fillMaxWidth().testTag("youtube_url_input")
                     )
                 } else if (mediaType == FeedMediaType.VIDEO) {
-                    OutlinedTextField(
-                        value = mediaUrl,
-                        onValueChange = { mediaUrl = it },
-                        label = { Text("Direct Video URL (https://...mp4)") },
-                        singleLine = true,
-                        isError = mediaUrl.isNotBlank() && !urlValid,
-                        modifier = Modifier.fillMaxWidth().testTag("video_url_input")
-                    )
+                    FilledTonalButton(
+                        onClick = {
+                            videoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                        enabled = !isCompressing,
+                        modifier = Modifier.fillMaxWidth().testTag("pick_feed_video_button")
+                    ) {
+                        if (isCompressing) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isCompressing) "Preparing video clip..." else "Upload Video Clip (up to 330 KB)")
+                    }
+                    if (videoBase64.isNotBlank()) {
+                        if (pickedPreview != null) {
+                            Image(
+                                bitmap = pickedPreview.asImageBitmap(),
+                                contentDescription = "Video frame preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(120.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Video clip ready (${videoBase64.length * 3 / 4096} KB)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            TextButton(onClick = {
+                                videoBase64 = ""
+                                imageBase64 = ""
+                            }) {
+                                Text("Remove clip")
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = mediaUrl,
+                            onValueChange = { mediaUrl = it },
+                            label = { Text("Or paste Video URL (https://...mp4)") },
+                            singleLine = true,
+                            isError = mediaUrl.isNotBlank() && !urlValid,
+                            modifier = Modifier.fillMaxWidth().testTag("video_url_input")
+                        )
+                    }
                 }
 
                 FilledTonalButton(
@@ -996,12 +1365,14 @@ private fun CreateFeedPostDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(title, content, category, mediaType, mediaUrl, imageBase64) },
+                onClick = {
+                    onSubmit(title, content, category, mediaType, mediaUrl, imageBase64, videoBase64)
+                },
                 enabled = content.trim().length >= 5 && !isDrafting && !isCompressing && urlValid,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("submit_feed_post_button")
             ) {
-                Text("Post Live")
+                Text(if (isEditing) "Save Changes" else "Post Live")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

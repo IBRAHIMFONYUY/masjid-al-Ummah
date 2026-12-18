@@ -10,6 +10,9 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,15 +48,20 @@ import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,21 +88,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
+import com.example.data.AdhkarDawahData
 import com.example.data.Announcement
 import com.example.data.AnnouncementCategory
 import com.example.data.EventCategory
 import com.example.data.LivePrayerData
+import com.example.data.MemberRole
 import com.example.data.MosqueEvent
 import com.example.data.MosqueInfoData
 import com.example.data.NextPrayerCountdown
@@ -101,13 +118,24 @@ import com.example.data.NotificationHelper
 import com.example.data.QiblaCalculator
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
-import kotlin.math.roundToInt
 import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GeometricStarWatermark
 import com.example.ui.components.InfoBadge
 import com.example.ui.components.SectionHeader
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneGoldInk
+import com.example.ui.theme.DeepEmeraldCard
+import com.example.ui.theme.DeepEmeraldMotif
+import com.example.ui.theme.DisplayFontFamily
+import com.example.ui.theme.EmeraldGlassButton
+import com.example.ui.theme.EmeraldMutedText
+import com.example.widget.QuranVerseWidgetHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun HomeScreen(
@@ -122,6 +150,9 @@ fun HomeScreen(
     val livePrayerData by viewModel.livePrayerData.collectAsStateWithLifecycle()
     val nextPrayer by viewModel.nextPrayer.collectAsStateWithLifecycle()
     val prayerAlertsEnabled by viewModel.prayerAlertsEnabled.collectAsStateWithLifecycle()
+    val adhkarAlertsEnabled by viewModel.adhkarAlertsEnabled.collectAsStateWithLifecycle()
+    val dawahAlertsEnabled by viewModel.dawahAlertsEnabled.collectAsStateWithLifecycle()
+    val currentRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
 
     var showAnnouncementDialog by remember { mutableStateOf(false) }
     var editingAnnouncement by remember { mutableStateOf<Announcement?>(null) }
@@ -135,6 +166,7 @@ fun HomeScreen(
 
     var showLocationDialog by remember { mutableStateOf(false) }
     var showQiblaSheet by remember { mutableStateOf(false) }
+    var showAdhkarDawahDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -165,13 +197,13 @@ fun HomeScreen(
             item {
                 MosqueHeroBanner(
                     userName = viewModel.currentUserName,
-                    isAdmin = viewModel.adminAccess,
+                    role = currentRole,
                     onOpenGemini = onOpenGemini,
                     onOpenBaitulMal = onOpenBaitulMal
                 )
             }
 
-            // Live Realtime Prayer Schedule Strip
+            // Live Realtime Prayer Schedule Card (Deep Emerald & Champagne Gold)
             item {
                 PrayerScheduleCard(
                     prayerData = livePrayerData,
@@ -188,6 +220,31 @@ fun HomeScreen(
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
                             viewModel.togglePrayerAlerts(true)
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
+            // Spiritual Tools (Adhkar, Da'wah & Pinnable Qur'an Verse Widget) + Dynamic Role Banner
+            item {
+                HomeSpiritualAndRoleHub(
+                    role = currentRole,
+                    onOpenAdhkarDawah = { showAdhkarDawahDialog = true },
+                    onPinQuranWidget = {
+                        val launched = QuranVerseWidgetHelper.requestPinWidget(context)
+                        if (launched) {
+                            Toast.makeText(
+                                context,
+                                "Follow the prompt to pin the Qur'an Verse widget to your home screen.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Long-press your Home Screen -> Widgets -> Masjid Umar to pin Qur'an verses.",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     },
                     modifier = Modifier.padding(horizontal = 16.dp)
@@ -378,18 +435,11 @@ fun HomeScreen(
                 }
             }
 
-            // Facilities & Environment Highlights
-            item {
-                EnvironmentHighlightsCard(
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            // Facilities & Photo Gallery
+            // Sanctuary & Facilities Gallery + Compact Highlights
             item {
                 SectionHeader(
                     title = "Sanctuary & Facilities",
-                    subtitle = "Separate prayer halls, classrooms & amenities",
+                    subtitle = "Prayer halls, classrooms & community amenities",
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -397,14 +447,14 @@ fun HomeScreen(
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(MosqueInfoData.facilitiesGallery) { item ->
                         ElevatedCard(
                             shape = MaterialTheme.shapes.large,
-                            modifier = Modifier.width(260.dp),
+                            modifier = Modifier.width(248.dp),
                             colors = CardDefaults.elevatedCardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                                containerColor = MaterialTheme.colorScheme.surface
                             )
                         ) {
                             Column {
@@ -414,7 +464,7 @@ fun HomeScreen(
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(148.dp)
+                                        .height(136.dp)
                                 )
                                 Column(modifier = Modifier.padding(14.dp)) {
                                     Text(
@@ -426,7 +476,9 @@ fun HomeScreen(
                                     Text(
                                         text = item.detail,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -435,124 +487,11 @@ fun HomeScreen(
                 }
             }
 
-            // History, Mission & Vision
+            // Consolidated Heritage & Leadership Card (clean & expandable)
             item {
-                SectionHeader(
-                    title = "Our Heritage & Purpose",
-                    subtitle = "Led by ${MosqueInfoData.communityLeaderName}",
+                HeritageAndLeadershipCard(
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
-            }
-
-            item {
-                ElevatedCard(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        Text(
-                            text = MosqueInfoData.historySummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "MISSION",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = MosqueInfoData.missionStatement,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = "VISION",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                            Text(
-                                text = MosqueInfoData.visionStatement,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Leadership Team
-            item {
-                SectionHeader(
-                    title = "Mosque Leadership",
-                    subtitle = "Ameer, Madarassatu faculty, An-Nur & Baitul Mal",
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-            }
-
-            item {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    MosqueInfoData.leadershipTeam.forEach { leader ->
-                        Surface(
-                            shape = MaterialTheme.shapes.medium,
-                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                            tonalElevation = 1.dp,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(14.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = leader.initials,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = leader.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = leader.role,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.secondary
-                                    )
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        text = leader.bio,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // Contact & Location
@@ -647,50 +586,62 @@ fun HomeScreen(
             }
         )
     }
+
+    if (showAdhkarDawahDialog) {
+        AdhkarDawahDialog(
+            adhkarAlertsEnabled = adhkarAlertsEnabled,
+            dawahAlertsEnabled = dawahAlertsEnabled,
+            onToggleAdhkarAlerts = { viewModel.toggleAdhkarAlerts(it) },
+            onToggleDawahAlerts = { viewModel.toggleDawahAlerts(it) },
+            onDismiss = { showAdhkarDawahDialog = false }
+        )
+    }
 }
 
 @Composable
 private fun MosqueHeroBanner(
     userName: String,
-    isAdmin: Boolean,
+    role: MemberRole,
     onOpenGemini: () -> Unit,
     onOpenBaitulMal: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(272.dp)
+            .heightIn(min = 278.dp)
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_masjid_hero_1797620509262),
             contentDescription = "Masjidul Umar sanctuary",
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier.matchParentSize()
         )
         Box(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
-                            Color(0x66090C0F),
-                            Color(0xAA0D6E4E),
-                            Color(0xEE0D1114)
+                            Color(0x88062018),
+                            Color(0xB80B3B2E),
+                            Color(0xF5071E17)
                         )
                     )
                 )
         )
         GeometricStarWatermark(
-            color = Color(0x28FFFFFF),
+            color = ChampagneGold.copy(alpha = 0.22f),
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .padding(16.dp)
+                .statusBarsPadding()
+                .padding(top = 10.dp, end = 16.dp)
                 .size(92.dp)
         )
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(20.dp)
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 20.dp)
         ) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -698,18 +649,16 @@ private fun MosqueHeroBanner(
             ) {
                 InfoBadge(
                     label = "Assalamu Alaikum, ${userName.substringBefore(' ')}",
-                    containerColor = Color(0x33FFFFFF),
+                    containerColor = EmeraldGlassButton,
                     contentColor = Color.White
                 )
-                if (isAdmin) {
-                    InfoBadge(
-                        label = "Admin",
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = Color.White
-                    )
-                }
+                InfoBadge(
+                    label = role.label,
+                    containerColor = if (role.isStaff) ChampagneGold else EmeraldGlassButton,
+                    contentColor = if (role.isStaff) ChampagneGoldInk else ChampagneGold
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
             Text(
                 text = stringResource(R.string.masjid_full_name),
                 style = MaterialTheme.typography.displayMedium,
@@ -718,29 +667,193 @@ private fun MosqueHeroBanner(
             Text(
                 text = stringResource(R.string.masjid_tagline),
                 style = MaterialTheme.typography.labelLarge,
-                color = Color.White.copy(alpha = 0.88f)
+                color = EmeraldMutedText
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(16.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FilledTonalButton(
+                Surface(
                     onClick = onOpenGemini,
-                    modifier = Modifier.testTag("home_open_gemini_button")
+                    shape = RoundedCornerShape(50),
+                    color = EmeraldGlassButton,
+                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_open_gemini_button")
                 ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Ask Gemini")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            "Ask Gemini",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White
+                        )
+                    }
                 }
                 Button(
                     onClick = onOpenBaitulMal,
+                    shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = Color.White
+                        containerColor = ChampagneGold,
+                        contentColor = ChampagneGoldInk
                     ),
-                    modifier = Modifier.testTag("home_open_baitul_mal_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_open_baitul_mal_button")
                 ) {
                     Icon(Icons.Rounded.VolunteerActivism, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Baitul Mal")
+                    Text("Baitul Mal", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(ChampagneGold.copy(alpha = 0.5f))
+        )
+    }
+}
+
+@Composable
+private fun HomeSpiritualAndRoleHub(
+    role: MemberRole,
+    onOpenAdhkarDawah: () -> Unit,
+    onPinQuranWidget: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val todayDawah = remember { AdhkarDawahData.dawahReminderForToday() }
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (role != MemberRole.MEMBER) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = ChampagneGold
+                    ) {
+                        Text(
+                            text = role.label.uppercase(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ChampagneGoldInk,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = role.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ElevatedCard(
+                onClick = onOpenAdhkarDawah,
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 96.dp)
+                    .testTag("home_open_adhkar_dawah_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Spa,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Adhkar & Da'wah",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = todayDawah.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            ElevatedCard(
+                onClick = onPinQuranWidget,
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.elevatedCardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 96.dp)
+                    .testTag("home_pin_quran_widget_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Qur'an Widget",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Pin daily random Qur'an verses to your Home Screen",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -748,53 +861,115 @@ private fun MosqueHeroBanner(
 }
 
 @Composable
-private fun EnvironmentHighlightsCard(modifier: Modifier = Modifier) {
+private fun HeritageAndLeadershipCard(modifier: Modifier = Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Facilities & Environment",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                InfoBadge(
-                    label = "Open 24 Hours",
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-            }
-            MosqueInfoData.environmentHighlights.forEach { highlight ->
-                Row(
-                    verticalAlignment = Alignment.Top,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier
-                            .padding(top = 2.dp)
-                            .size(16.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Heritage & Leadership",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = highlight,
+                        text = "Led by ${MosqueInfoData.communityLeaderName}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+                InfoBadge(
+                    label = "Yaoundé",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+
+            Text(
+                text = MosqueInfoData.missionStatement,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            AnimatedVisibility(visible = expanded) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        text = MosqueInfoData.historySummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Text(
+                        text = "VISION: ${MosqueInfoData.visionStatement}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    MosqueInfoData.leadershipTeam.forEach { leader ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = leader.initials,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${leader.name} · ${leader.role}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = leader.bio,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+
+            TextButton(
+                onClick = { expanded = !expanded },
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .heightIn(min = 48.dp)
+                    .testTag("toggle_heritage_leadership_button")
+            ) {
+                Text(
+                    if (expanded) "Show less" else "Read heritage & team (${MosqueInfoData.leadershipTeam.size})"
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
@@ -810,206 +985,251 @@ private fun PrayerScheduleCard(
     onToggleAlerts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val qiblaBearing = remember(prayerData.latitude, prayerData.longitude) {
-        QiblaCalculator.calculateQiblaBearing(prayerData.latitude, prayerData.longitude)
+    val dailyFive = remember(prayerData.prayers) {
+        prayerData.prayers.filter { !it.name.equals("Jumu'ah", ignoreCase = true) }.take(5)
     }
-    val qiblaCardinal = remember(qiblaBearing) {
-        QiblaCalculator.cardinalDirection(qiblaBearing)
+    val jumuah = remember(prayerData.prayers) {
+        prayerData.prayers.firstOrNull { it.name.equals("Jumu'ah", ignoreCase = true) }
+    }
+    val formattedDate = remember(prayerData.gregorianDate) {
+        prayerData.gregorianDate.takeIf { it.isNotBlank() }
+            ?: SimpleDateFormat("EEEE, d MMM", Locale.US).format(Date())
     }
 
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(26.dp),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary
+            containerColor = DeepEmeraldCard,
+            contentColor = Color.White
         )
     ) {
-        Column(modifier = Modifier.padding(18.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle overlapping rotated squares geometric motif in top-right (matching design reference)
+            Canvas(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(168.dp)
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Daily Prayer Times",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
-                    }
-                    Text(
-                        text = "${prayerData.city}, ${prayerData.country} · ${prayerData.hijriDate}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f)
-                    )
-                    Text(
-                        text = "${prayerData.updatedLabel} · Adhan / Iqamah",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
+                val stroke = Stroke(width = 2.2f)
+                val boxSize = Size(size.width * 0.62f, size.width * 0.62f)
+                val topLeft = Offset(size.width * 0.30f, size.height * 0.06f)
+                drawRect(
+                    color = DeepEmeraldMotif,
+                    topLeft = topLeft,
+                    size = boxSize,
+                    style = stroke
+                )
+                rotate(
+                    degrees = 45f,
+                    pivot = Offset(topLeft.x + boxSize.width / 2f, topLeft.y + boxSize.height / 2f)
+                ) {
+                    drawRect(
+                        color = DeepEmeraldMotif,
+                        topLeft = topLeft,
+                        size = boxSize,
+                        style = stroke
                     )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onOpenQibla,
-                        modifier = Modifier.testTag("open_qibla_compass_button")
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Header Row: NEXT PRAYER + Date/Location trigger
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "NEXT PRAYER",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            letterSpacing = 1.4.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = ChampagneGold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable(onClick = onEditLocation)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .testTag("edit_prayer_location_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Explore,
-                            contentDescription = "Open Qibla compass",
-                            tint = Color.White
+                        Text(
+                            text = "$formattedDate · ${prayerData.city}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EmeraldMutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                    }
-                    IconButton(
-                        onClick = onEditLocation,
-                        modifier = Modifier.testTag("edit_prayer_location_button")
-                    ) {
                         Icon(
                             imageVector = Icons.Rounded.EditLocationAlt,
                             contentDescription = "Change prayer city",
-                            tint = Color.White
-                        )
-                    }
-                    IconButton(
-                        onClick = onToggleAlerts,
-                        modifier = Modifier.testTag("toggle_prayer_alerts_button")
-                    ) {
-                        Icon(
-                            imageVector = if (alertsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsOff,
-                            contentDescription = if (alertsEnabled) "Disable prayer alerts" else "Enable prayer alerts",
-                            tint = if (alertsEnabled) Color(0xFFFFE082) else Color.White.copy(alpha = 0.82f)
+                            tint = EmeraldMutedText,
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
-            }
 
-            if (nextPrayer != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = Color(0x28FFFFFF),
-                    modifier = Modifier.fillMaxWidth()
+                // Active Next Prayer Title + Time + Gold Countdown Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "NEXT PRAYER",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.75f)
-                            )
-                            Text(
-                                text = "${nextPrayer.name} · ${nextPrayer.timeLabel}",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        InfoBadge(
-                            label = "in ${nextPrayer.countdownText}",
-                            containerColor = MaterialTheme.colorScheme.secondary,
-                            contentColor = Color.White
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = nextPrayer?.name ?: dailyFive.firstOrNull()?.name ?: "Fajr",
+                            fontFamily = DisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 42.sp,
+                            lineHeight = 46.sp,
+                            color = Color.White
+                        )
+                        Text(
+                            text = nextPrayer?.timeLabel ?: dailyFive.firstOrNull()?.adhanTime ?: "",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = EmeraldMutedText
                         )
                     }
-                }
-            }
 
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                prayerData.prayers.forEach { prayer ->
-                    val isNext = nextPrayer?.name == prayer.name
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = when {
-                            isNext -> MaterialTheme.colorScheme.secondary
-                            prayer.peakTime -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.65f)
-                            else -> Color(0x22FFFFFF)
-                        }
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                    if (nextPrayer != null) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ChampagneGold
                         ) {
                             Text(
-                                text = prayer.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = prayer.adhanTime,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
-                            Text(
-                                text = prayer.iqamahTime,
-                                style = MaterialTheme.typography.labelMedium,
+                                text = nextPrayer.shortCountdownText,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ChampagneGoldInk,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                             )
-                            if (prayer.peakTime) {
-                                Spacer(modifier = Modifier.height(3.dp))
+                        }
+                    }
+                }
+
+                // 5-Prayer Strip with Gold Active Card (Fajr, Dhuhr, Asr, Maghrib, Isha)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    dailyFive.forEach { prayer ->
+                        val isNext = nextPrayer?.name == prayer.name
+                        val compactTime = prayer.adhanTime
+                            .replace(" AM", "")
+                            .replace(" PM", "")
+                            .trim()
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isNext) ChampagneGold else Color.Transparent,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
-                                    text = "Peak",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.92f)
+                                    text = prayer.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isNext) ChampagneGoldInk else EmeraldMutedText,
+                                    fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = compactTime,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (isNext) ChampagneGoldInk else Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }
                     }
                 }
-            }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            Surface(
-                onClick = onOpenQibla,
-                shape = MaterialTheme.shapes.medium,
-                color = Color(0x22FFFFFF),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .testTag("open_qibla_compass_strip")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Explore,
-                            contentDescription = null,
-                            tint = Color(0xFFFFE082),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Qibla Compass · ${qiblaBearing.roundToInt()}° $qiblaCardinal",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color.White,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
+                if (jumuah != null) {
                     Text(
-                        text = "Open →",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.9f)
+                        text = "Jumu'ah Khutbah & Prayer: ${jumuah.adhanTime} · Hijri: ${prayerData.hijriDate}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldMutedText.copy(alpha = 0.85f)
                     )
+                }
+
+                // Bottom 2-Pill Row: Adhan reminder & Qibla
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        onClick = onToggleAlerts,
+                        shape = RoundedCornerShape(50),
+                        color = if (alertsEnabled) Color(0x3BE4C578) else EmeraldGlassButton,
+                        border = if (alertsEnabled) BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.7f)) else null,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("toggle_prayer_alerts_button")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (alertsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
+                                contentDescription = if (alertsEnabled) "Adhan reminder active" else "Enable Adhan reminder",
+                                tint = if (alertsEnabled) ChampagneGold else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (alertsEnabled) "Adhan on" else "Adhan reminder",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = onOpenQibla,
+                        shape = RoundedCornerShape(50),
+                        color = EmeraldGlassButton,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("open_qibla_compass_strip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Explore,
+                                contentDescription = "Open Qibla compass",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Qibla",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
         }

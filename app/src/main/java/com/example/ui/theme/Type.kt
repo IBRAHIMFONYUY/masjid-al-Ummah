@@ -22,6 +22,11 @@ val BodyFontFamily = FontFamily(
     Font(R.font.plus_jakarta_sans, FontWeight.Bold)
 )
 
+val QuranArabicFontFamily = FontFamily(
+    Font(R.font.amiri, FontWeight.Normal),
+    Font(R.font.amiri, FontWeight.Bold)
+)
+
 val MasjidTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = DisplayFontFamily,

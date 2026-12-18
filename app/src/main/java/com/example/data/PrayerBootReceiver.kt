@@ -32,8 +32,14 @@ class PrayerBootReceiver : BroadcastReceiver() {
                     NotificationHelper.schedulePrayerAlerts(appContext, data.prayers)
                     Log.i(TAG, "Rescheduled ${data.prayers.size} prayer alerts after $action")
                 }
+                if (prayerService.getAdhkarAlertsEnabled()) {
+                    NotificationHelper.scheduleAdhkarAlerts(appContext)
+                }
+                if (prayerService.getDawahAlertsEnabled()) {
+                    NotificationHelper.scheduleDawahReminder(appContext)
+                }
             } catch (e: Exception) {
-                Log.w(TAG, "Could not reschedule prayer alerts after $action: ${e.message}")
+                Log.w(TAG, "Could not reschedule alerts after $action: ${e.message}")
             } finally {
                 pendingResult.finish()
             }

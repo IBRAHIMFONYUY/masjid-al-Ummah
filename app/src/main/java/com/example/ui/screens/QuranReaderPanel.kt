@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bookmark
@@ -30,13 +32,17 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material.icons.rounded.TextDecrease
+import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material.icons.rounded.Translate
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -48,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,6 +69,12 @@ import com.example.data.QuranSurahSummary
 import com.example.data.UiState
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoBadge
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneGoldInk
+import com.example.ui.theme.DeepEmeraldCard
+import com.example.ui.theme.EmeraldGlassButton
+import com.example.ui.theme.EmeraldMutedText
+import com.example.ui.theme.QuranArabicFontFamily
 
 /**
  * Number of LazyColumn items rendered before the first Ayah item in Surah Reader mode:
@@ -80,6 +93,10 @@ fun LazyListScope.quranReaderSection(
     onSearchChange: (String) -> Unit,
     selectedReciter: QuranReciter,
     onSelectReciter: (QuranReciter) -> Unit,
+    arabicFontSizeSp: Int = 25,
+    onFontSizeChange: (Int) -> Unit = {},
+    showTranslation: Boolean = true,
+    onToggleTranslation: () -> Unit = {},
     onOpenSurah: (Int) -> Unit,
     onOpenBookmark: (surahNumber: Int, ayahNumber: Int) -> Unit,
     onCloseSurah: () -> Unit,
@@ -87,7 +104,8 @@ fun LazyListScope.quranReaderSection(
     onRemoveBookmark: (QuranBookmark) -> Unit,
     audioState: QuranAudioUiState,
     onPlaySurah: (QuranSurahContent) -> Unit,
-    onToggleAyahAudio: (surahNumber: Int, surahName: String, ayah: QuranAyah, playlist: List<QuranAyah>) -> Unit
+    onToggleAyahAudio: (surahNumber: Int, surahName: String, ayah: QuranAyah, playlist: List<QuranAyah>) -> Unit,
+    onPinWidget: (() -> Unit)? = null
 ) {
     val bookmarkLookup = savedBookmarks.associateBy { "${it.surahNumber}_${it.ayahNumber}" }
 
@@ -131,18 +149,18 @@ fun LazyListScope.quranReaderSection(
                 val isThisSurahActive = audioState.currentSurahNumber == content.summary.number
                 val isThisSurahPlaying = isThisSurahActive && audioState.isPlaying
 
-                // [2] Surah Hero Header
+                // [2] Deep Emerald & Champagne Gold Surah Hero Header + Inline Reading Controls
                 item(key = "quran_surah_hero") {
                     ElevatedCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = MaterialTheme.shapes.large,
+                        shape = RoundedCornerShape(26.dp),
                         colors = CardDefaults.elevatedCardColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
+                            containerColor = DeepEmeraldCard,
+                            contentColor = Color.White
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
@@ -157,60 +175,147 @@ fun LazyListScope.quranReaderSection(
                                     Icon(
                                         Icons.AutoMirrored.Rounded.ArrowBack,
                                         contentDescription = "Back to Surahs",
-                                        tint = MaterialTheme.colorScheme.onPrimary
+                                        tint = Color.White
                                     )
                                 }
                                 InfoBadge(
-                                    label = if (content.isOfflineCached) "Cached Offline" else "Live · Al-Quran Cloud",
-                                    containerColor = MaterialTheme.colorScheme.secondary,
-                                    contentColor = MaterialTheme.colorScheme.onSecondary
+                                    label = if (content.isOfflineCached) "Cached Offline" else "Al-Quran Cloud",
+                                    containerColor = ChampagneGold,
+                                    contentColor = ChampagneGoldInk
                                 )
                             }
                             Text(
                                 text = content.summary.arabicName,
-                                style = MaterialTheme.typography.displaySmall,
+                                fontFamily = QuranArabicFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 36.sp,
+                                lineHeight = 48.sp,
+                                color = ChampagneGold,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
                                 text = "${content.summary.number}. ${content.summary.englishName} · ${content.summary.englishTranslation}",
                                 style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Text(
                                 text = "${content.summary.revelationType} · ${content.summary.numberOfAyahs} Ayahs · ${selectedReciter.displayName}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.88f),
+                                color = EmeraldMutedText,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
+
+                            HorizontalDivider(color = ChampagneGold.copy(alpha = 0.2f))
+
+                            // Play Full Surah + Typography Size + Translation Focus Row
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.Center
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                FilledTonalButton(
+                                Surface(
                                     onClick = { onPlaySurah(content) },
-                                    colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.onPrimary,
-                                        contentColor = MaterialTheme.colorScheme.primary
-                                    ),
-                                    modifier = Modifier.testTag("play_full_surah_button")
+                                    shape = RoundedCornerShape(50),
+                                    color = ChampagneGold,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("play_full_surah_button")
                                 ) {
-                                    Icon(
-                                        imageVector = if (isThisSurahPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = when {
-                                            isThisSurahActive && audioState.isBuffering -> "Buffering..."
-                                            isThisSurahPlaying -> "Pause Recitation"
-                                            isThisSurahActive -> "Resume Recitation"
-                                            else -> "Play Full Surah"
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isThisSurahPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = null,
+                                            tint = ChampagneGoldInk,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = when {
+                                                isThisSurahActive && audioState.isBuffering -> "Buffering..."
+                                                isThisSurahPlaying -> "Pause"
+                                                isThisSurahActive -> "Resume"
+                                                else -> "Play Surah"
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = ChampagneGoldInk,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = onToggleTranslation,
+                                    shape = RoundedCornerShape(50),
+                                    color = if (showTranslation) EmeraldGlassButton else ChampagneGold.copy(alpha = 0.25f),
+                                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("toggle_quran_translation_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Translate,
+                                            contentDescription = "Toggle translation",
+                                            tint = ChampagneGold,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (showTranslation) "Mushaf + En" else "Arabic Focus",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = EmeraldGlassButton
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { onFontSizeChange((arabicFontSizeSp - 2).coerceAtLeast(18)) },
+                                            enabled = arabicFontSizeSp > 18,
+                                            modifier = Modifier.testTag("quran_font_decrease_button")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.TextDecrease,
+                                                contentDescription = "Smaller Arabic text",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
                                         }
-                                    )
+                                        Text(
+                                            text = "${arabicFontSizeSp}sp",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ChampagneGold,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        IconButton(
+                                            onClick = { onFontSizeChange((arabicFontSizeSp + 2).coerceAtMost(36)) },
+                                            enabled = arabicFontSizeSp < 36,
+                                            modifier = Modifier.testTag("quran_font_increase_button")
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.TextIncrease,
+                                                contentDescription = "Larger Arabic text",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -225,7 +330,7 @@ fun LazyListScope.quranReaderSection(
                     )
                 }
 
-                // [4..] Ayah Cards
+                // [4..] Parchment Ayah Cards with Amiri Script
                 items(content.ayahs, key = { it.globalNumber }) { ayah ->
                     val savedBookmark = bookmarkLookup["${content.summary.number}_${ayah.numberInSurah}"]
                     val isBookmarked = savedBookmark != null
@@ -234,8 +339,8 @@ fun LazyListScope.quranReaderSection(
                     val isBuffering = isCurrentAyah && audioState.isBuffering
 
                     val containerColor = when {
-                        isCurrentAyah -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                        isBookmarked -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
+                        isCurrentAyah -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        isBookmarked -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
                         else -> MaterialTheme.colorScheme.surface
                     }
                     val borderColor = when {
@@ -245,7 +350,7 @@ fun LazyListScope.quranReaderSection(
                     }
 
                     Surface(
-                        shape = MaterialTheme.shapes.medium,
+                        shape = RoundedCornerShape(20.dp),
                         color = containerColor,
                         border = BorderStroke(if (isCurrentAyah || isBookmarked) 1.5.dp else 1.dp, borderColor),
                         modifier = Modifier
@@ -253,8 +358,8 @@ fun LazyListScope.quranReaderSection(
                             .testTag("ayah_card_${ayah.globalNumber}")
                     ) {
                         Column(
-                            modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -265,29 +370,31 @@ fun LazyListScope.quranReaderSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(32.dp)
-                                            .background(
-                                                if (isCurrentAyah) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.primaryContainer,
-                                                CircleShape
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = "${ayah.numberInSurah}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isCurrentAyah) MaterialTheme.colorScheme.onPrimary
-                                            else MaterialTheme.colorScheme.primary,
-                                            fontWeight = FontWeight.Bold
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = if (isCurrentAyah) DeepEmeraldCard else MaterialTheme.colorScheme.secondaryContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (isCurrentAyah) ChampagneGold else MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)
                                         )
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.size(34.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${ayah.numberInSurah}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (isCurrentAyah) ChampagneGold else MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                     if (isCurrentAyah) {
                                         InfoBadge(
                                             label = if (isBuffering) "Loading" else if (isPlaying) "Playing" else "Paused",
-                                            containerColor = MaterialTheme.colorScheme.primary,
-                                            contentColor = MaterialTheme.colorScheme.onPrimary
+                                            containerColor = DeepEmeraldCard,
+                                            contentColor = ChampagneGold
                                         )
                                     } else if (isBookmarked) {
                                         InfoBadge(
@@ -347,21 +454,25 @@ fun LazyListScope.quranReaderSection(
                             }
                             Text(
                                 text = ayah.arabicText,
-                                fontSize = 22.sp,
-                                lineHeight = 36.sp,
+                                fontFamily = QuranArabicFontFamily,
+                                fontSize = arabicFontSizeSp.sp,
+                                lineHeight = (arabicFontSizeSp * 1.72f).sp,
                                 textAlign = TextAlign.End,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            Text(
-                                text = ayah.englishText,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (showTranslation) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                                Text(
+                                    text = ayah.englishText,
+                                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             if (savedBookmark != null && savedBookmark.note.isNotBlank()) {
                                 Surface(
                                     shape = MaterialTheme.shapes.small,
-                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Row(
@@ -389,7 +500,7 @@ fun LazyListScope.quranReaderSection(
             }
         }
     } else {
-        // Synced Continue Reading Banner
+        // Deep Emerald & Gold Continue Reading Banner
         if (lastReadBookmark != null) {
             item(key = "resume_quran_bookmark") {
                 ElevatedCard(
@@ -402,9 +513,10 @@ fun LazyListScope.quranReaderSection(
                             )
                         }
                         .testTag("resume_quran_bookmark_card"),
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(22.dp),
                     colors = CardDefaults.elevatedCardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        containerColor = DeepEmeraldCard,
+                        contentColor = Color.White
                     )
                 ) {
                     Row(
@@ -414,36 +526,43 @@ fun LazyListScope.quranReaderSection(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .background(MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f), CircleShape),
+                                .size(42.dp)
+                                .background(EmeraldGlassButton, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Rounded.GraphicEq,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary
+                                tint = ChampagneGold
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Continue Reading · Synced",
+                                text = "CONTINUE READING",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+                                color = ChampagneGold,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "${lastReadBookmark.surahNumber}. ${lastReadBookmark.surahName} — Ayah ${lastReadBookmark.ayahNumber}",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                color = Color.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(
-                            "Open",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.secondary,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = ChampagneGold
+                        ) {
+                            Text(
+                                "Open",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ChampagneGoldInk,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -455,6 +574,52 @@ fun LazyListScope.quranReaderSection(
                 selectedReciter = selectedReciter,
                 onSelectReciter = onSelectReciter
             )
+        }
+
+        if (onPinWidget != null) {
+            item(key = "quran_pin_widget_banner") {
+                Surface(
+                    onClick = onPinWidget,
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("quran_panel_pin_widget_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Daily Qur'an Verse Home Widget",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Pin offline cycling Arabic + English ayahs on your home screen",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "Pin",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
         }
 
         // Saved Ayah Bookmarks List
@@ -543,7 +708,7 @@ fun LazyListScope.quranReaderSection(
                     val savedInSurah = savedBookmarks.count { it.surahNumber == surah.number.toLong() }
                     Surface(
                         onClick = { onOpenSurah(surah.number) },
-                        shape = MaterialTheme.shapes.medium,
+                        shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surface,
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
@@ -558,7 +723,7 @@ fun LazyListScope.quranReaderSection(
                             Box(
                                 modifier = Modifier
                                     .size(40.dp)
-                                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                                    .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -595,9 +760,10 @@ fun LazyListScope.quranReaderSection(
                             }
                             Text(
                                 text = surah.arabicName,
-                                fontSize = 18.sp,
+                                fontFamily = QuranArabicFontFamily,
+                                fontSize = 21.sp,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -639,8 +805,8 @@ private fun ReciterSelectorRow(
                     onClick = { onSelectReciter(reciter) },
                     label = { Text(reciter.shortName, maxLines = 1) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.primary
+                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                     ),
                     modifier = Modifier.testTag("reciter_chip_${reciter.name.lowercase()}")
                 )

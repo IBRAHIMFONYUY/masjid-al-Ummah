@@ -68,6 +68,8 @@ import com.example.data.LoginRolePortal
 import com.example.data.MosqueInfoData
 import com.example.data.attemptAutoSignIn
 import com.example.ui.components.GeometricStarWatermark
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.EmeraldGlassButton
 
 @Composable
 fun AuthScreen(
@@ -125,15 +127,15 @@ fun AuthScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color(0xAA0D1114),
-                                    Color(0xBB0D6E4E),
-                                    Color(0xEE0D1114)
+                                    Color(0x99062018),
+                                    Color(0xC00B3B2E),
+                                    Color(0xF2071A14)
                                 )
                             )
                         )
                 )
                 GeometricStarWatermark(
-                    color = Color(0x28FFFFFF),
+                    color = ChampagneGold.copy(alpha = 0.22f),
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .windowInsetsPadding(WindowInsets.statusBars)
@@ -151,8 +153,8 @@ fun AuthScreen(
                 ) {
                     Surface(
                         shape = CircleShape,
-                        color = Color(0x2EFFFFFF),
-                        border = BorderStroke(1.dp, Color(0x55FFFFFF))
+                        color = EmeraldGlassButton,
+                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.55f))
                     ) {
                         Box(
                             modifier = Modifier.size(56.dp),

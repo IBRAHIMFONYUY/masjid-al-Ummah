@@ -12,6 +12,9 @@ const messaging = getMessaging();
 const TOPIC_ANNOUNCEMENTS = "masjid_announcements";
 const TOPIC_COMMUNITY = "masjid_community";
 const TOPIC_ADMINS = "masjid_admins";
+const TOPIC_ROLE_VOLUNTEER = "masjid_role_volunteer";
+const TOPIC_ROLE_EDUCATOR = "masjid_role_educator";
+const TOPIC_ROLE_TREASURER = "masjid_role_treasurer";
 
 const CHANNEL_ANNOUNCEMENTS = "masjid_announcements";
 const CHANNEL_COMMUNITY = "masjid_community";
@@ -123,6 +126,61 @@ exports.onFeedPostCreated = onDocumentCreated(
   }
 );
 
+exports.onInternalNoticeCreated = onDocumentCreated(
+  { document: "internalNotices/{noticeId}", database: DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data) return;
+    const audience = String(data.audience || "ALL_MEMBERS");
+    const title = `Mosque Notice: ${data.title || "Update"}`;
+    const body = String(data.body || "").slice(0, 160);
+    const meta = {
+      type: "INTERNAL_NOTICE",
+      audience,
+      refId: event.params.noticeId,
+      channelId: CHANNEL_ANNOUNCEMENTS,
+    };
+
+    if (audience === "ALL_MEMBERS") {
+      await sendToTopic(TOPIC_ANNOUNCEMENTS, title, body, meta);
+    } else if (audience === "VOLUNTEERS") {
+      await Promise.all([
+        sendToTopic(TOPIC_ROLE_VOLUNTEER, title, body, meta),
+        sendToTopic(TOPIC_ROLE_EDUCATOR, title, body, meta),
+        sendToTopic(TOPIC_ROLE_TREASURER, title, body, meta),
+        sendToTopic(TOPIC_ADMINS, title, body, meta),
+      ]);
+    } else if (audience === "LEADERSHIP") {
+      await Promise.all([
+        sendToTopic(TOPIC_ROLE_EDUCATOR, title, body, meta),
+        sendToTopic(TOPIC_ROLE_TREASURER, title, body, meta),
+        sendToTopic(TOPIC_ADMINS, title, body, meta),
+      ]);
+    }
+  }
+);
+
+exports.onMemberRoleUpdated = onDocumentUpdated(
+  { document: "users/{userId}", database: DATABASE_ID },
+  async (event) => {
+    const before = event.data?.before?.data();
+    const after = event.data?.after?.data();
+    if (!before || !after || before.role === after.role) return;
+
+    await sendToUserTokens(
+      event.params.userId,
+      "Masjid Role Updated",
+      `Assalamu Alaikum! Your Masjidul Umar role has been updated to ${after.role || "MEMBER"}.`,
+      {
+        type: "ROLE_UPDATED",
+        role: after.role || "MEMBER",
+        refId: event.params.userId,
+        channelId: CHANNEL_ANNOUNCEMENTS,
+      }
+    );
+  }
+);
+
 exports.onAdminRequestCreated = onDocumentCreated(
   { document: "adminRequests/{requestUid}", database: DATABASE_ID },
   async (event) => {
@@ -167,12 +225,13 @@ exports.onDonationCreated = onDocumentCreated(
   async (event) => {
     const data = event.data?.data();
     if (!data || data.status !== "PENDING_REVIEW") return;
-    await sendToTopic(
-      TOPIC_ADMINS,
-      "New Donation Receipt Submitted",
-      `${data.donorName || "Member"} submitted a payment receipt for review.`,
-      { type: "ADMIN_ALERT", refId: event.params.donationId, channelId: CHANNEL_ANNOUNCEMENTS }
-    );
+    const title = "New Donation Receipt Submitted";
+    const body = `${data.donorName || "Member"} submitted a payment receipt for review.`;
+    const meta = { type: "ADMIN_ALERT", refId: event.params.donationId, channelId: CHANNEL_ANNOUNCEMENTS };
+    await Promise.all([
+      sendToTopic(TOPIC_ADMINS, title, body, meta),
+      sendToTopic(TOPIC_ROLE_TREASURER, title, body, meta),
+    ]);
   }
 );
 

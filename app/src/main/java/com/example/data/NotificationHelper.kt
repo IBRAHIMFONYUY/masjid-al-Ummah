@@ -20,11 +20,22 @@ object NotificationHelper {
     const val CHANNEL_PRAYERS = "masjid_prayer_alerts"
     const val CHANNEL_ANNOUNCEMENTS = "masjid_announcements"
     const val CHANNEL_COMMUNITY = "masjid_community"
+    const val CHANNEL_SPIRITUAL = "masjid_adhkar_dawah"
 
     const val EXTRA_PRAYER_NAME = "extra_prayer_name"
     const val EXTRA_PRAYER_TIME = "extra_prayer_time"
     const val EXTRA_PRAYER_24H = "extra_prayer_24h"
     const val EXTRA_PRAYER_INDEX = "extra_prayer_index"
+
+    const val EXTRA_ALARM_TYPE = "extra_alarm_type"
+    const val ALARM_TYPE_PRAYER = "PRAYER"
+    const val ALARM_TYPE_ADHKAR_MORNING = "ADHKAR_MORNING"
+    const val ALARM_TYPE_ADHKAR_EVENING = "ADHKAR_EVENING"
+    const val ALARM_TYPE_DAWAH = "DAWAH_DAILY"
+
+    private const val REQ_CODE_ADHKAR_MORNING = 4101
+    private const val REQ_CODE_ADHKAR_EVENING = 4102
+    private const val REQ_CODE_DAWAH = 4103
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -50,6 +61,13 @@ object NotificationHelper {
                     NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = "New posts, reminders, and reflections from members"
+                },
+                NotificationChannel(
+                    CHANNEL_SPIRITUAL,
+                    "Daily Adhkar & Da'wah Reminders",
+                    NotificationManager.IMPORTANCE_DEFAULT
+                ).apply {
+                    description = "Morning/Evening Adhkar and daily Da'wah inspiration even offline"
                 }
             )
             channels.forEach { manager.createNotificationChannel(it) }
@@ -95,8 +113,11 @@ object NotificationHelper {
             .setContentIntent(pendingOpen)
             .setAutoCancel(true)
             .setPriority(
-                if (channelId == CHANNEL_COMMUNITY) NotificationCompat.PRIORITY_DEFAULT
-                else NotificationCompat.PRIORITY_HIGH
+                if (channelId == CHANNEL_COMMUNITY || channelId == CHANNEL_SPIRITUAL) {
+                    NotificationCompat.PRIORITY_DEFAULT
+                } else {
+                    NotificationCompat.PRIORITY_HIGH
+                }
             )
             .build()
 
@@ -147,6 +168,7 @@ object NotificationHelper {
         }
 
         val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_ALARM_TYPE, ALARM_TYPE_PRAYER)
             putExtra(EXTRA_PRAYER_NAME, prayerName)
             putExtra(EXTRA_PRAYER_TIME, prayerTime)
             putExtra(EXTRA_PRAYER_24H, adhan24h)
@@ -182,6 +204,104 @@ object NotificationHelper {
             if (pendingIntent != null) {
                 alarmManager.cancel(pendingIntent)
             }
+        }
+    }
+
+    fun scheduleAdhkarAlerts(context: Context, forceTomorrow: Boolean = false) {
+        ensureChannels(context)
+        scheduleDailySpiritualAlarm(
+            context = context,
+            requestCode = REQ_CODE_ADHKAR_MORNING,
+            alarmType = ALARM_TYPE_ADHKAR_MORNING,
+            hour = 6,
+            minute = 15,
+            forceTomorrow = forceTomorrow
+        )
+        scheduleDailySpiritualAlarm(
+            context = context,
+            requestCode = REQ_CODE_ADHKAR_EVENING,
+            alarmType = ALARM_TYPE_ADHKAR_EVENING,
+            hour = 17,
+            minute = 30,
+            forceTomorrow = forceTomorrow
+        )
+    }
+
+    fun cancelAdhkarAlerts(context: Context) {
+        cancelSpiritualAlarm(context, REQ_CODE_ADHKAR_MORNING)
+        cancelSpiritualAlarm(context, REQ_CODE_ADHKAR_EVENING)
+    }
+
+    fun scheduleDawahReminder(context: Context, forceTomorrow: Boolean = false) {
+        ensureChannels(context)
+        scheduleDailySpiritualAlarm(
+            context = context,
+            requestCode = REQ_CODE_DAWAH,
+            alarmType = ALARM_TYPE_DAWAH,
+            hour = 12,
+            minute = 45,
+            forceTomorrow = forceTomorrow
+        )
+    }
+
+    fun cancelDawahReminder(context: Context) {
+        cancelSpiritualAlarm(context, REQ_CODE_DAWAH)
+    }
+
+    fun scheduleDailySpiritualAlarm(
+        context: Context,
+        requestCode: Int,
+        alarmType: String,
+        hour: Int,
+        minute: Int,
+        forceTomorrow: Boolean = false
+    ) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val now = Calendar.getInstance()
+        val triggerCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (forceTomorrow) {
+                add(Calendar.DAY_OF_YEAR, 1)
+                while (!after(now)) {
+                    add(Calendar.DAY_OF_YEAR, 1)
+                }
+            } else if (!after(now)) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_ALARM_TYPE, alarmType)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        runCatching {
+            alarmManager.cancel(pendingIntent)
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerCal.timeInMillis,
+                pendingIntent
+            )
+        }
+    }
+
+    private fun cancelSpiritualAlarm(context: Context, requestCode: Int) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, PrayerAlarmReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )
+        if (pendingIntent != null) {
+            alarmManager.cancel(pendingIntent)
         }
     }
 

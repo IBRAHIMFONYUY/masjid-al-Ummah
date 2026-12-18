@@ -26,13 +26,15 @@ class MasjidMessagingService : FirebaseMessagingService() {
             runCatching {
                 val prayerService = PrayerTimesService(appContext)
                 val feedAlerts = prayerService.getFeedAlertsEnabled()
-                val isAdmin = isVerifiedAdminEmail(user.email, user.isEmailVerified)
+                val savedRole = prayerService.getSavedRole()
+                val isAdmin = isVerifiedAdminEmail(user.email, user.isEmailVerified) || savedRole == MemberRole.ADMIN
                 val repository = MasjidRepository(appContext)
                 FcmTokenManager.syncTokenToFirestore(
                     context = appContext,
                     repository = repository,
                     isAdmin = isAdmin,
                     feedAlertsEnabled = feedAlerts,
+                    role = savedRole,
                     tokenOverride = token
                 )
             }.onFailure { err ->
@@ -54,12 +56,15 @@ class MasjidMessagingService : FirebaseMessagingService() {
 
         val isPersonalDirectAlert = type == "ADMIN_APPROVAL" ||
             type == "DONATION_STATUS" ||
-            type == "ADMIN_ALERT"
+            type == "ADMIN_ALERT" ||
+            type == "ROLE_UPDATED" ||
+            type == "INTERNAL_NOTICE"
 
         val channelId = when (data["channelId"]) {
             NotificationHelper.CHANNEL_PRAYERS -> NotificationHelper.CHANNEL_PRAYERS
             NotificationHelper.CHANNEL_COMMUNITY -> NotificationHelper.CHANNEL_COMMUNITY
             NotificationHelper.CHANNEL_ANNOUNCEMENTS -> NotificationHelper.CHANNEL_ANNOUNCEMENTS
+            NotificationHelper.CHANNEL_SPIRITUAL -> NotificationHelper.CHANNEL_SPIRITUAL
             else -> when (type) {
                 "FEED_POST" -> NotificationHelper.CHANNEL_COMMUNITY
                 "PRAYER" -> NotificationHelper.CHANNEL_PRAYERS
@@ -69,6 +74,8 @@ class MasjidMessagingService : FirebaseMessagingService() {
 
         val notifId = when (type) {
             "ADMIN_APPROVAL" -> 7001
+            "ROLE_UPDATED" -> 7002
+            "INTERNAL_NOTICE" -> 7100 + (data["refId"] ?: title).hashCode().and(0x03FF)
             "DONATION_STATUS" -> 8000 + (data["refId"] ?: title).hashCode().and(0x03FF)
             "ADMIN_ALERT" -> 7200 + (data["refId"] ?: title).hashCode().and(0x03FF)
             "ANNOUNCEMENT" -> 1000 + (data["refId"] ?: title).hashCode().and(0x0FFF)

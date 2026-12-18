@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,9 +40,12 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HourglassTop
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,6 +83,7 @@ import com.example.data.BaitulMalCampaign
 import com.example.data.DonationRecord
 import com.example.data.FinancialReport
 import com.example.data.FundType
+import com.example.data.MemberRole
 import com.example.data.PaymentMethod
 import com.example.data.PaymentSettings
 import com.example.data.UiState
@@ -95,6 +100,11 @@ import com.example.ui.components.currencyDisplaySymbol
 import com.example.ui.components.extractTransactionRef
 import com.example.ui.components.formatMoney
 import com.example.ui.components.formatMoneyFromCents
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.ChampagneGold
+import com.example.ui.theme.ChampagneGoldInk
+import com.example.ui.theme.DeepEmeraldCard
+import com.example.ui.theme.EmeraldMutedText
 
 @Composable
 fun GiveScreen(viewModel: MasjidViewModel) {
@@ -102,6 +112,11 @@ fun GiveScreen(viewModel: MasjidViewModel) {
     val reportsState by viewModel.financialReportsState.collectAsStateWithLifecycle()
     val campaignsState by viewModel.campaignsState.collectAsStateWithLifecycle()
     val paymentSettings by viewModel.paymentSettingsState.collectAsStateWithLifecycle()
+    val currentRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
+    val allAdminDonationsState by viewModel.allDonationsForAdminState.collectAsStateWithLifecycle()
+    val canManageFinance = currentRole.canReviewFinance || viewModel.adminAccess
+    val pendingFinanceReviews = ((allAdminDonationsState as? UiState.Success)?.data ?: emptyList())
+        .count { it.status == "PENDING_REVIEW" }
 
     val currency = paymentSettings.currencyCode.ifBlank { "XAF" }
     val nisabAmount = paymentSettings.nisabAmount.toDouble().coerceAtLeast(100.0)
@@ -118,6 +133,8 @@ fun GiveScreen(viewModel: MasjidViewModel) {
     var deletingCampaign by remember { mutableStateOf<BaitulMalCampaign?>(null) }
     var showArchivedCampaigns by remember { mutableStateOf(false) }
     var showPaymentSettingsDialog by remember { mutableStateOf(false) }
+    var showAllReports by remember { mutableStateOf(false) }
+    var showAllMyDonations by remember { mutableStateOf(false) }
 
     val donations = (donationsState as? UiState.Success)?.data ?: emptyList()
     val verifiedDonations = remember(donations) {
@@ -162,10 +179,51 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Pay via Mobile Money or Bank, paste your USSD receipt SMS for Admin review",
+                        text = "Pay via Mobile Money or Bank, paste your USSD receipt SMS for review",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+
+            if (canManageFinance) {
+                item {
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth().testTag("finance_steward_banner"),
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.elevatedCardColors(
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.VerifiedUser,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${currentRole.label} Baitul Mal Access Active",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                                Text(
+                                    text = if (pendingFinanceReviews > 0) {
+                                        "$pendingFinanceReviews USSD receipt(s) pending review in Manage · Can edit accounts & publish reports"
+                                    } else {
+                                        "You can configure payment rails, publish financial reports & verify receipts in Manage"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f)
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
@@ -182,36 +240,45 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Top
+                        Surface(
+                            shape = MaterialTheme.shapes.medium,
+                            color = DeepEmeraldCard,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column {
-                                Text(
-                                    text = "MY VERIFIED GIVING",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                                Text(
-                                    text = formatMoneyFromCents(totalVerifiedCents, currency),
-                                    style = MaterialTheme.typography.displaySmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                if (pendingDonations.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Column {
                                     Text(
-                                        text = "${pendingDonations.size} pending review (${formatMoneyFromCents(totalPendingCents, currency)})",
+                                        text = "MY VERIFIED GIVING",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.tertiary
+                                        color = ChampagneGold,
+                                        fontWeight = FontWeight.Bold
                                     )
+                                    Text(
+                                        text = formatMoneyFromCents(totalVerifiedCents, currency),
+                                        style = MaterialTheme.typography.displaySmall,
+                                        color = Color.White
+                                    )
+                                    if (pendingDonations.isNotEmpty()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = "${pendingDonations.size} pending review (${formatMoneyFromCents(totalPendingCents, currency)})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = EmeraldMutedText
+                                        )
+                                    }
                                 }
+                                InfoBadge(
+                                    label = currencyDisplaySymbol(currency),
+                                    containerColor = ChampagneGold,
+                                    contentColor = ChampagneGoldInk
+                                )
                             }
-                            InfoBadge(
-                                label = currencyDisplaySymbol(currency),
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
                         }
 
                         FundDonutChart(
@@ -260,7 +327,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
             item {
                 PaymentInstructionsCard(
                     settings = paymentSettings,
-                    isAdmin = viewModel.adminAccess,
+                    isAdmin = canManageFinance,
                     onEditAccounts = { showPaymentSettingsDialog = true },
                     onStartDonation = {
                         prefillFund = FundType.SADAQAH
@@ -383,8 +450,8 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                 SectionHeader(
                     title = "Financial Transparency",
                     subtitle = "Published income, expenses & Zakat disbursement",
-                    actionLabel = if (viewModel.adminAccess) "Publish" else null,
-                    onActionClick = if (viewModel.adminAccess) {
+                    actionLabel = if (canManageFinance) "Publish" else null,
+                    onActionClick = if (canManageFinance) {
                         { showReportDialog = true }
                     } else null
                 )
@@ -406,7 +473,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                                 icon = Icons.Rounded.AccountBalance,
                                 title = "No reports published yet",
                                 message = "Monthly income, expense summaries, and Zakat disbursements will appear here for full accountability.",
-                                action = if (viewModel.adminAccess) {
+                                action = if (canManageFinance) {
                                     {
                                         FilledTonalButton(
                                             onClick = { showReportDialog = true },
@@ -421,8 +488,28 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             )
                         }
                     } else {
-                        items(state.data, key = { it.id }) { report ->
+                        val visibleReports = if (showAllReports) state.data else state.data.take(3)
+                        items(visibleReports, key = { it.id }) { report ->
                             FinancialReportCard(report, fallbackCurrency = currency)
+                        }
+                        if (state.data.size > 3) {
+                            item(key = "show_more_reports") {
+                                TextButton(
+                                    onClick = { showAllReports = !showAllReports },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("show_more_reports_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showAllReports) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (showAllReports) "Show less" else "Show all (${state.data.size} · +${state.data.size - 3} more)")
+                                }
+                            }
                         }
                     }
                 }
@@ -455,8 +542,28 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             )
                         }
                     } else {
-                        items(state.data, key = { it.id }) { donation ->
+                        val visibleDonations = if (showAllMyDonations) state.data else state.data.take(3)
+                        items(visibleDonations, key = { it.id }) { donation ->
                             DonationRowCard(donation)
+                        }
+                        if (state.data.size > 3) {
+                            item(key = "show_more_my_donations") {
+                                TextButton(
+                                    onClick = { showAllMyDonations = !showAllMyDonations },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("show_more_my_donations_button")
+                                ) {
+                                    Icon(
+                                        imageVector = if (showAllMyDonations) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (showAllMyDonations) "Show less" else "Show all (${state.data.size} · +${state.data.size - 3} more)")
+                                }
+                            }
                         }
                     }
                 }

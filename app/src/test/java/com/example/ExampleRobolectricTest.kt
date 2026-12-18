@@ -2,8 +2,10 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.MemberRole
 import com.example.data.MosqueInfoData
 import com.example.data.PrayerTimesService
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -33,5 +35,18 @@ class ExampleRobolectricTest {
         val next = service.computeNextPrayer(MosqueInfoData.prayerSchedule)
         assertNotNull(next)
         assertTrue(next!!.countdownText.matches(Regex("\\d{2}:\\d{2}:\\d{2}")))
+        assertTrue(next.shortCountdownText.startsWith("in "))
+    }
+
+    @Test
+    fun `offline adhkar dawah and role prefs persist locally`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val service = PrayerTimesService(context)
+        service.setAdhkarAlertsEnabled(false)
+        service.setDawahAlertsEnabled(true)
+        service.saveUserRole(MemberRole.TREASURER)
+        assertTrue(!service.getAdhkarAlertsEnabled())
+        assertTrue(service.getDawahAlertsEnabled())
+        assertEquals(MemberRole.TREASURER, service.getSavedRole())
     }
 }
