@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AcademyProgress
 import com.example.data.AcademyQuestion
 import com.example.data.AcademyTopic
+import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.InfoBadge
 
 fun LazyListScope.academyQuizSection(
@@ -63,6 +64,9 @@ fun LazyListScope.academyQuizSection(
     isAdmin: Boolean,
     onSelectAnswer: (AcademyQuestion, Int) -> Unit,
     onNextQuestion: () -> Unit,
+    onEditQuestion: (AcademyQuestion) -> Unit = {},
+    onToggleArchiveQuestion: (AcademyQuestion) -> Unit = {},
+    onDeleteQuestion: (AcademyQuestion) -> Unit = {},
     onGenerateAiQuestion: () -> Unit,
     onOpenAddQuestion: () -> Unit
 ) {
@@ -201,7 +205,7 @@ fun LazyListScope.academyQuizSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             InfoBadge(
                                 label = topicLabel,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -212,12 +216,31 @@ fun LazyListScope.academyQuizSection(
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                             )
+                            if (q.status == "ARCHIVED") {
+                                InfoBadge(
+                                    label = "Archived",
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Text(
-                            text = "${safeIdx + 1}/${questions.size}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "${safeIdx + 1}/${questions.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (isAdmin && q.id.isNotBlank() && q.authorId.isNotBlank()) {
+                                AdminLifecycleMenu(
+                                    tagPrefix = "acad_${q.id}",
+                                    status = q.status,
+                                    supportsCloseToggle = false,
+                                    onEdit = { onEditQuestion(q) },
+                                    onToggleArchive = { onToggleArchiveQuestion(q) },
+                                    onDelete = { onDeleteQuestion(q) }
+                                )
+                            }
+                        }
                     }
 
                     Text(
@@ -322,23 +345,29 @@ fun LazyListScope.academyQuizSection(
 
 @Composable
 fun CreateAcademyQuestionDialog(
+    initial: AcademyQuestion? = null,
     onDismiss: () -> Unit,
     onSubmit: (AcademyTopic, String, String, List<String>, Int, String, String) -> Unit
 ) {
-    var topic by remember { mutableStateOf(AcademyTopic.QURAN) }
-    var isScenario by remember { mutableStateOf(false) }
-    var prompt by remember { mutableStateOf("") }
-    var optA by remember { mutableStateOf("") }
-    var optB by remember { mutableStateOf("") }
-    var optC by remember { mutableStateOf("") }
-    var optD by remember { mutableStateOf("") }
-    var correctIdx by remember { mutableIntStateOf(0) }
-    var explanation by remember { mutableStateOf("") }
-    var reference by remember { mutableStateOf("") }
+    var topic by remember(initial?.id) { mutableStateOf(AcademyTopic.safeValueOf(initial?.topic)) }
+    var isScenario by remember(initial?.id) { mutableStateOf(initial?.questionType == "SCENARIO") }
+    var prompt by remember(initial?.id) { mutableStateOf(initial?.prompt ?: "") }
+    var optA by remember(initial?.id) { mutableStateOf(initial?.options?.getOrNull(0) ?: "") }
+    var optB by remember(initial?.id) { mutableStateOf(initial?.options?.getOrNull(1) ?: "") }
+    var optC by remember(initial?.id) { mutableStateOf(initial?.options?.getOrNull(2) ?: "") }
+    var optD by remember(initial?.id) { mutableStateOf(initial?.options?.getOrNull(3) ?: "") }
+    var correctIdx by remember(initial?.id) { mutableIntStateOf(initial?.correctIndex?.toInt() ?: 0) }
+    var explanation by remember(initial?.id) { mutableStateOf(initial?.explanation ?: "") }
+    var reference by remember(initial?.id) { mutableStateOf(initial?.reference ?: "") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Publish Academy Question", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                if (initial != null) "Edit Academy Question" else "Publish Academy Question",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -383,7 +412,7 @@ fun CreateAcademyQuestionDialog(
                 enabled = prompt.trim().length >= 8 && options.size >= 2,
                 modifier = Modifier.testTag("submit_academy_question_button")
             ) {
-                Text("Publish Live")
+                Text(if (initial != null) "Save Changes" else "Publish Live")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -83,10 +84,13 @@ import com.example.data.LearningLevel
 import com.example.data.LearningProgram
 import com.example.data.LearningTrack
 import com.example.data.MosqueInfoData
+import com.example.data.QuranAyah
 import com.example.data.ServiceRequest
 import com.example.data.ServiceRequestCategory
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
+import com.example.ui.components.AdminLifecycleMenu
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoBadge
 import com.example.ui.components.SectionHeader
@@ -108,9 +112,37 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     val surahListState by viewModel.surahListState.collectAsStateWithLifecycle()
     val currentSurahState by viewModel.currentSurahState.collectAsStateWithLifecycle()
     val quranBookmarkState by viewModel.quranBookmarkState.collectAsStateWithLifecycle()
-    val quranBookmark = (quranBookmarkState as? UiState.Success)?.data
+    val quranBookmarksState by viewModel.quranBookmarksState.collectAsStateWithLifecycle()
+    val selectedReciter by viewModel.selectedReciter.collectAsStateWithLifecycle()
+    val pendingScrollAyah by viewModel.pendingScrollAyah.collectAsStateWithLifecycle()
+
+    val quranLastRead = (quranBookmarkState as? UiState.Success)?.data
+    val allQuranBookmarks = (quranBookmarksState as? UiState.Success)?.data ?: emptyList()
+    val savedAyahBookmarks = remember(allQuranBookmarks) {
+        allQuranBookmarks.filter { it.id != "current" }
+    }
     var quranSearchQuery by remember { mutableStateOf("") }
-    val (playingAyahGlobal, toggleQuranAudio, stopQuranAudio) = rememberQuranAudioPlayer()
+    var showAllBookmarks by remember { mutableStateOf(false) }
+    var bookmarkDialogTarget by remember { mutableStateOf<Triple<Int, String, QuranAyah>?>(null) }
+    val listState = rememberLazyListState()
+
+    val audioController = rememberQuranAudioController(
+        reciter = selectedReciter,
+        onAyahChanged = { surahNum, surahName, ayahNum, isAutoAdvance ->
+            if (!isAutoAdvance) {
+                viewModel.updateLastReadBookmark(surahNum, surahName, ayahNum)
+            }
+            val currentLoaded = (currentSurahState as? UiState.Success)?.data
+            if (isAutoAdvance && selectedSection == 0 && currentLoaded?.summary?.number == surahNum) {
+                val ayahIdx = currentLoaded.ayahs.indexOfFirst { it.numberInSurah == ayahNum }
+                if (ayahIdx >= 0) {
+                    scope.launch {
+                        listState.animateScrollToItem(QURAN_READER_AYAH_START_INDEX + ayahIdx)
+                    }
+                }
+            }
+        }
+    )
 
     // Academy state
     val academyQuestionsState by viewModel.academyQuestionsState.collectAsStateWithLifecycle()
@@ -124,15 +156,33 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     var isGeneratingAiQuestion by remember { mutableStateOf(false) }
     var aiQuestionError by remember { mutableStateOf<String?>(null) }
     var showCreateQuestionDialog by remember { mutableStateOf(false) }
+    var editingQuestion by remember { mutableStateOf<AcademyQuestion?>(null) }
+    var deletingQuestion by remember { mutableStateOf<AcademyQuestion?>(null) }
+    var showArchivedQuestions by remember { mutableStateOf(false) }
 
-    val mergedAcademyQuestions = remember(liveAcademyQuestions, generatedAiQuestions.size, selectedAcademyTopic) {
-        val all = generatedAiQuestions + liveAcademyQuestions + AcademySeedData.starterQuestions
+    val archivedQuestionCount = remember(liveAcademyQuestions) {
+        liveAcademyQuestions.count { it.status == "ARCHIVED" }
+    }
+    val mergedAcademyQuestions = remember(
+        liveAcademyQuestions,
+        generatedAiQuestions.size,
+        selectedAcademyTopic,
+        viewModel.adminAccess,
+        showArchivedQuestions
+    ) {
+        val visibleLive = liveAcademyQuestions.filter {
+            it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedQuestions)
+        }
+        val all = generatedAiQuestions + visibleLive + AcademySeedData.starterQuestions
         if (selectedAcademyTopic == null) all else all.filter { it.topic == selectedAcademyTopic?.name }
     }
 
     var selectedTrack by remember { mutableStateOf<LearningTrack?>(null) }
     var selectedInitiativeCategory by remember { mutableStateOf<InitiativeCategory?>(null) }
     var showCreateProgramDialog by remember { mutableStateOf(false) }
+    var editingProgram by remember { mutableStateOf<LearningProgram?>(null) }
+    var deletingProgram by remember { mutableStateOf<LearningProgram?>(null) }
+    var showArchivedPrograms by remember { mutableStateOf(false) }
     var showCreateInitiativeDialog by remember { mutableStateOf(false) }
     var showRequestDialog by remember { mutableStateOf(false) }
     var requestInitialCategory by remember { mutableStateOf(ServiceRequestCategory.NIKAH) }
@@ -149,16 +199,30 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
 
     LaunchedEffect(selectedSection) {
         if (selectedSection != 0) {
-            stopQuranAudio()
+            audioController.stop()
         }
     }
 
+    LaunchedEffect(pendingScrollAyah, currentSurahState, selectedSection) {
+        val targetAyah = pendingScrollAyah ?: return@LaunchedEffect
+        val loaded = (currentSurahState as? UiState.Success)?.data ?: return@LaunchedEffect
+        if (selectedSection != 0) return@LaunchedEffect
+        val idx = loaded.ayahs.indexOfFirst { it.numberInSurah == targetAyah }
+        if (idx >= 0) {
+            listState.animateScrollToItem(QURAN_READER_AYAH_START_INDEX + idx)
+        }
+        viewModel.consumePendingScrollAyah()
+    }
+
+    val bottomPadding = if (selectedSection == 0 && audioController.uiState.isActive) 232.dp else 104.dp
+
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 104.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             // Header
@@ -175,7 +239,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     )
                     Text(
                         text = when (selectedSection) {
-                            0 -> "114 Surahs · Arabic, Sahih International, audio & synced bookmark"
+                            0 -> "114 Surahs · Multi-reciter audio & synced ayah bookmarks"
                             1 -> "MCQs, real-life scenarios & AI quizzes · Live XP sync"
                             else -> "Madarassatu L-Ummah, An-Nur Group, Nikah & Aqiqah"
                         },
@@ -222,24 +286,70 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 quranReaderSection(
                     surahListState = surahListState,
                     currentSurahState = currentSurahState,
-                    bookmark = quranBookmark,
+                    lastReadBookmark = quranLastRead,
+                    savedBookmarks = savedAyahBookmarks,
+                    showAllBookmarks = showAllBookmarks,
+                    onToggleShowAllBookmarks = { showAllBookmarks = !showAllBookmarks },
                     searchQuery = quranSearchQuery,
                     onSearchChange = { quranSearchQuery = it },
+                    selectedReciter = selectedReciter,
+                    onSelectReciter = { viewModel.setReciter(it) },
                     onOpenSurah = { number ->
-                        stopQuranAudio()
                         viewModel.openSurah(number)
+                        scope.launch { listState.scrollToItem(0) }
+                    },
+                    onOpenBookmark = { surahNum, ayahNum ->
+                        viewModel.openSurahAtAyah(surahNum, ayahNum)
                     },
                     onCloseSurah = {
-                        stopQuranAudio()
                         viewModel.closeSurahReader()
+                        scope.launch { listState.scrollToItem(0) }
                     },
-                    onBookmarkAyah = { num, name, ayah ->
-                        viewModel.saveQuranBookmark(num, name, ayah)
+                    onBookmarkClick = { num, name, ayah ->
+                        bookmarkDialogTarget = Triple(num, name, ayah)
                     },
-                    playingAyahGlobal = playingAyahGlobal,
-                    onToggleAudio = toggleQuranAudio
+                    onRemoveBookmark = { bm ->
+                        viewModel.removeQuranBookmark(
+                            bookmarkId = bm.id,
+                            label = "${bm.surahName} · Ayah ${bm.ayahNumber}"
+                        )
+                    },
+                    audioState = audioController.uiState,
+                    onPlaySurah = { content ->
+                        if (audioController.uiState.currentSurahNumber == content.summary.number) {
+                            audioController.togglePlayPause()
+                        } else {
+                            audioController.playSurahFromStart(
+                                surahNumber = content.summary.number,
+                                surahName = content.summary.englishName,
+                                ayahs = content.ayahs
+                            )
+                        }
+                    },
+                    onToggleAyahAudio = { surahNum, surahName, ayah, playlist ->
+                        audioController.toggleAyah(ayah, surahNum, surahName, playlist)
+                    }
                 )
             } else if (selectedSection == 1) {
+                if (viewModel.adminAccess && archivedQuestionCount > 0) {
+                    item {
+                        FilterChip(
+                            selected = showArchivedQuestions,
+                            onClick = {
+                                showArchivedQuestions = !showArchivedQuestions
+                                currentQuestionIndex = 0
+                                selectedOptionIndex = null
+                            },
+                            label = {
+                                Text(
+                                    if (showArchivedQuestions) "Hide archived ($archivedQuestionCount)"
+                                    else "Show archived ($archivedQuestionCount)"
+                                )
+                            },
+                            modifier = Modifier.testTag("toggle_archived_questions_chip")
+                        )
+                    }
+                }
                 academyQuizSection(
                     questions = mergedAcademyQuestions,
                     progressList = academyProgressList,
@@ -265,6 +375,12 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                         currentQuestionIndex += 1
                         selectedOptionIndex = null
                     },
+                    onEditQuestion = { editingQuestion = it },
+                    onToggleArchiveQuestion = { q ->
+                        val next = if (q.status == "ARCHIVED") "ACTIVE" else "ARCHIVED"
+                        viewModel.setAcademyQuestionStatus(q.id, next)
+                    },
+                    onDeleteQuestion = { deletingQuestion = it },
                     onGenerateAiQuestion = {
                         if (!isGeneratingAiQuestion) {
                             isGeneratingAiQuestion = true
@@ -405,10 +521,29 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                         )
                     }
                     is UiState.Success -> {
+                        val archivedPrograms = state.data.count { it.status == "ARCHIVED" }
+                        val visiblePrograms = state.data.filter {
+                            it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedPrograms)
+                        }
                         val filtered = if (selectedTrack == null) {
-                            state.data
+                            visiblePrograms
                         } else {
-                            state.data.filter { it.track == selectedTrack?.name }
+                            visiblePrograms.filter { it.track == selectedTrack?.name }
+                        }
+                        if (viewModel.adminAccess && archivedPrograms > 0) {
+                            item {
+                                FilterChip(
+                                    selected = showArchivedPrograms,
+                                    onClick = { showArchivedPrograms = !showArchivedPrograms },
+                                    label = {
+                                        Text(
+                                            if (showArchivedPrograms) "Hide archived ($archivedPrograms)"
+                                            else "Show archived ($archivedPrograms)"
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("toggle_archived_programs_chip")
+                                )
+                            }
                         }
                         if (filtered.isEmpty()) {
                             item {
@@ -435,7 +570,18 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 LearningProgramCard(
                                     program = program,
                                     enrolled = enrolledIds.contains(program.id),
-                                    onEnroll = { viewModel.enrollInProgram(program) }
+                                    isAdmin = viewModel.adminAccess,
+                                    onEnroll = { viewModel.enrollInProgram(program) },
+                                    onEdit = { editingProgram = program },
+                                    onToggleClose = {
+                                        val next = if (program.status == "CLOSED") "ACTIVE" else "CLOSED"
+                                        viewModel.setProgramStatus(program.id, next)
+                                    },
+                                    onToggleArchive = {
+                                        val next = if (program.status == "ARCHIVED") "ACTIVE" else "ARCHIVED"
+                                        viewModel.setProgramStatus(program.id, next)
+                                    },
+                                    onDelete = { deletingProgram = program }
                                 )
                             }
                         }
@@ -667,14 +813,81 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 }
             }
         }
+
+        if (selectedSection == 0) {
+            QuranMiniPlayerBar(
+                controller = audioController,
+                onOpenCurrentSurah = {
+                    val surahNum = audioController.uiState.currentSurahNumber
+                    val ayahNum = audioController.uiState.currentAyah?.numberInSurah
+                    if (surahNum != null && ayahNum != null) {
+                        viewModel.openSurahAtAyah(surahNum, ayahNum)
+                    }
+                },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+            )
+        }
     }
 
-    if (showCreateProgramDialog) {
+    bookmarkDialogTarget?.let { (surahNumber, surahName, ayah) ->
+        val existing = savedAyahBookmarks.firstOrNull {
+            it.surahNumber == surahNumber.toLong() && it.ayahNumber == ayah.numberInSurah.toLong()
+        }
+        BookmarkAyahDialog(
+            surahNumber = surahNumber,
+            surahName = surahName,
+            ayah = ayah,
+            existingBookmark = existing,
+            onDismiss = { bookmarkDialogTarget = null },
+            onSave = { note ->
+                viewModel.saveAyahBookmark(
+                    surahNumber = surahNumber,
+                    surahName = surahName,
+                    ayahNumber = ayah.numberInSurah,
+                    note = note,
+                    excerpt = ayah.englishText.take(220)
+                )
+                bookmarkDialogTarget = null
+            },
+            onRemove = {
+                val id = existing?.id ?: "s${surahNumber}_a${ayah.numberInSurah}"
+                viewModel.removeQuranBookmark(id, "$surahName · Ayah ${ayah.numberInSurah}")
+                bookmarkDialogTarget = null
+            }
+        )
+    }
+
+    if (showCreateProgramDialog || editingProgram != null) {
+        val editing = editingProgram
         CreateProgramDialog(
-            onDismiss = { showCreateProgramDialog = false },
-            onSubmit = { title, instructor, summary, schedule, track, level, lessons ->
-                viewModel.createProgram(title, instructor, summary, schedule, track, level, lessons)
+            initial = editing,
+            onDismiss = {
                 showCreateProgramDialog = false
+                editingProgram = null
+            },
+            onSubmit = { title, instructor, summary, schedule, track, level, lessons ->
+                if (editing != null) {
+                    viewModel.updateProgram(editing.id, title, instructor, summary, schedule, track, level, lessons)
+                } else {
+                    viewModel.createProgram(title, instructor, summary, schedule, track, level, lessons)
+                }
+                showCreateProgramDialog = false
+                editingProgram = null
+            }
+        )
+    }
+
+    deletingProgram?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Program",
+            message = "Permanently remove \"${target.title}\"? Member enrollment logs remain intact.",
+            confirmLabel = "Delete",
+            onDismiss = { deletingProgram = null },
+            onConfirm = {
+                viewModel.deleteProgram(target.id)
+                deletingProgram = null
             }
         )
     }
@@ -700,20 +913,54 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
         )
     }
 
-    if (showCreateQuestionDialog) {
+    if (showCreateQuestionDialog || editingQuestion != null) {
+        val editing = editingQuestion
         CreateAcademyQuestionDialog(
-            onDismiss = { showCreateQuestionDialog = false },
-            onSubmit = { topic, qType, prompt, options, correctIdx, explanation, reference ->
-                viewModel.createAcademyQuestion(
-                    topic = topic,
-                    questionType = qType,
-                    prompt = prompt,
-                    options = options,
-                    correctIndex = correctIdx,
-                    explanation = explanation,
-                    reference = reference
-                )
+            initial = editing,
+            onDismiss = {
                 showCreateQuestionDialog = false
+                editingQuestion = null
+            },
+            onSubmit = { topic, qType, prompt, options, correctIdx, explanation, reference ->
+                if (editing != null) {
+                    viewModel.updateAcademyQuestion(
+                        questionId = editing.id,
+                        topic = topic,
+                        questionType = qType,
+                        prompt = prompt,
+                        options = options,
+                        correctIndex = correctIdx,
+                        explanation = explanation,
+                        reference = reference
+                    )
+                } else {
+                    viewModel.createAcademyQuestion(
+                        topic = topic,
+                        questionType = qType,
+                        prompt = prompt,
+                        options = options,
+                        correctIndex = correctIdx,
+                        explanation = explanation,
+                        reference = reference
+                    )
+                }
+                showCreateQuestionDialog = false
+                editingQuestion = null
+            }
+        )
+    }
+
+    deletingQuestion?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Academy Question",
+            message = "Permanently remove this question from the live Islamic Academy?",
+            confirmLabel = "Delete",
+            onDismiss = { deletingQuestion = null },
+            onConfirm = {
+                viewModel.deleteAcademyQuestion(target.id)
+                deletingQuestion = null
+                currentQuestionIndex = 0
+                selectedOptionIndex = null
             }
         )
     }
@@ -880,62 +1127,108 @@ private fun EnrollmentProgressCard(
 private fun LearningProgramCard(
     program: LearningProgram,
     enrolled: Boolean,
-    onEnroll: () -> Unit
+    isAdmin: Boolean,
+    onEnroll: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleClose: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit
 ) {
+    val isArchived = program.status == "ARCHIVED"
+    val isClosed = program.status == "CLOSED"
     ElevatedCard(
         shape = MaterialTheme.shapes.medium,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+            containerColor = if (isArchived) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            }
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = if (isAdmin) 6.dp else 16.dp, top = if (isAdmin) 6.dp else 16.dp, bottom = 16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     InfoBadge(label = LearningTrack.safeValueOf(program.track).label)
                     InfoBadge(
                         label = LearningLevel.safeValueOf(program.level).label,
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (isArchived) {
+                        InfoBadge(
+                            label = "Archived",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (isClosed) {
+                        InfoBadge(
+                            label = "Closed",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
                 }
-                Text(
-                    text = "${program.totalLessons} lessons",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${program.totalLessons} lessons",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isAdmin) {
+                        AdminLifecycleMenu(
+                            tagPrefix = "program_${program.id}",
+                            status = program.status,
+                            supportsCloseToggle = true,
+                            onEdit = onEdit,
+                            onToggleClose = onToggleClose,
+                            onToggleArchive = onToggleArchive,
+                            onDelete = onDelete
+                        )
+                    }
+                }
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(program.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(program.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text(program.instructor, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(modifier = Modifier.height(if (isAdmin) 4.dp else 10.dp))
+            Column(modifier = Modifier.padding(end = if (isAdmin) 10.dp else 0.dp)) {
+                Text(program.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(program.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(program.instructor, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(program.schedule, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(program.schedule, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    when {
+                        isArchived -> FilledTonalButton(onClick = {}, enabled = false) { Text("Archived") }
+                        isClosed -> FilledTonalButton(onClick = {}, enabled = false) { Text("Closed") }
+                        enrolled -> FilledTonalButton(onClick = {}, enabled = false) { Text("Enrolled") }
+                        else -> {
+                            Button(
+                                onClick = onEnroll,
+                                modifier = Modifier.testTag("enroll_program_button_${program.id}")
+                            ) { Text("Enroll") }
+                        }
                     }
-                }
-                if (enrolled) {
-                    FilledTonalButton(onClick = {}, enabled = false) { Text("Enrolled") }
-                } else {
-                    Button(
-                        onClick = onEnroll,
-                        modifier = Modifier.testTag("enroll_program_button_${program.id}")
-                    ) { Text("Enroll") }
                 }
             }
         }
@@ -1088,20 +1381,26 @@ private fun SubmitServiceRequestDialog(
 
 @Composable
 private fun CreateProgramDialog(
+    initial: LearningProgram? = null,
     onDismiss: () -> Unit,
     onSubmit: (String, String, String, String, LearningTrack, LearningLevel, Long) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var instructor by remember { mutableStateOf("Madarassatu L-Ummah Faculty") }
-    var summary by remember { mutableStateOf("") }
-    var schedule by remember { mutableStateOf("Saturdays · 10:00 AM") }
-    var lessonsText by remember { mutableStateOf("12") }
-    var track by remember { mutableStateOf(LearningTrack.QURAN) }
-    var level by remember { mutableStateOf(LearningLevel.ALL_LEVELS) }
+    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
+    var instructor by remember(initial?.id) { mutableStateOf(initial?.instructor ?: "Madarassatu L-Ummah Faculty") }
+    var summary by remember(initial?.id) { mutableStateOf(initial?.summary ?: "") }
+    var schedule by remember(initial?.id) { mutableStateOf(initial?.schedule ?: "Saturdays · 10:00 AM") }
+    var lessonsText by remember(initial?.id) { mutableStateOf((initial?.totalLessons ?: 12L).toString()) }
+    var track by remember(initial?.id) { mutableStateOf(LearningTrack.safeValueOf(initial?.track)) }
+    var level by remember(initial?.id) { mutableStateOf(LearningLevel.safeValueOf(initial?.level)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Learning Program", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                if (initial != null) "Edit Learning Program" else "Add Learning Program",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -1131,7 +1430,7 @@ private fun CreateProgramDialog(
                 },
                 enabled = title.trim().length >= 3 && instructor.trim().length >= 2 && summary.trim().length >= 5,
                 modifier = Modifier.testTag("submit_program_button")
-            ) { Text("Add") }
+            ) { Text(if (initial != null) "Save" else "Add") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

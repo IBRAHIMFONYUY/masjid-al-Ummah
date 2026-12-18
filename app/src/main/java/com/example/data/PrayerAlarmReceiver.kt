@@ -8,6 +8,9 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prayerName = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_NAME) ?: "Prayer"
         val prayerTime = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_TIME) ?: ""
+        val adhan24h = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_24H) ?: ""
+        val prayerIndex = intent.getIntExtra(NotificationHelper.EXTRA_PRAYER_INDEX, -1)
+
         val title = if (prayerName.equals("Jumu'ah", ignoreCase = true)) {
             "Jumu'ah Prayer Reminder"
         } else {
@@ -25,5 +28,17 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
             title = title,
             body = body
         )
+
+        // Automatically queue the next day's reminder so prayer alerts keep firing even without opening the app.
+        if (prayerIndex >= 0 && adhan24h.isNotBlank()) {
+            NotificationHelper.scheduleSinglePrayerAlert(
+                context = context,
+                index = prayerIndex,
+                prayerName = prayerName,
+                prayerTime = prayerTime,
+                adhan24h = adhan24h,
+                forceTomorrow = true
+            )
+        }
     }
 }

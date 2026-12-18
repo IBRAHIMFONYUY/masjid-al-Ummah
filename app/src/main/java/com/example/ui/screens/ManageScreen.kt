@@ -32,12 +32,15 @@ import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HowToReg
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.SupportAgent
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -86,16 +89,22 @@ import com.example.data.NoticeAudience
 import com.example.data.NotificationHelper
 import com.example.data.PaymentMethod
 import com.example.data.PaymentSettings
+import com.example.data.PostReport
+import com.example.data.PostReportReason
 import com.example.data.ServiceRequest
 import com.example.data.ServiceRequestCategory
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoBadge
 import com.example.ui.components.PaymentSettingsDialog
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.UpdateNisabDialog
+import com.example.ui.components.formatMoney
 import com.example.ui.components.formatMoneyFromCents
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
 fun ManageScreen(
@@ -118,7 +127,12 @@ fun ManageScreen(
     val academyQuestionsState by viewModel.academyQuestionsState.collectAsStateWithLifecycle()
     val prayerAlertsEnabled by viewModel.prayerAlertsEnabled.collectAsStateWithLifecycle()
     val feedAlertsEnabled by viewModel.feedAlertsEnabled.collectAsStateWithLifecycle()
+    val pushSyncReady by viewModel.pushSyncReady.collectAsStateWithLifecycle()
     val paymentSettings by viewModel.paymentSettingsState.collectAsStateWithLifecycle()
+    val allPostReportsState by viewModel.allPostReportsState.collectAsStateWithLifecycle()
+    val liveNisabQuote by viewModel.liveNisabQuote.collectAsStateWithLifecycle()
+    val isFetchingNisab by viewModel.isFetchingNisab.collectAsStateWithLifecycle()
+    val nisabFetchError by viewModel.nisabFetchError.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val privateInfo = (privateState as? UiState.Success)?.data
@@ -128,8 +142,10 @@ fun ManageScreen(
     var showAttendanceDialog by remember { mutableStateOf(false) }
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showPaymentSettingsDialog by remember { mutableStateOf(false) }
+    var showNisabDialog by remember { mutableStateOf(false) }
     var approveTargetRequest by remember { mutableStateOf<AdminAccessRequest?>(null) }
     var reviewDonationTarget by remember { mutableStateOf<Pair<DonationRecord, Boolean>?>(null) }
+    var removeReportedPostTarget by remember { mutableStateOf<PostReport?>(null) }
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -331,6 +347,7 @@ fun ManageScreen(
                 NotificationPreferencesCard(
                     prayerAlertsEnabled = prayerAlertsEnabled,
                     feedAlertsEnabled = feedAlertsEnabled,
+                    pushSyncReady = pushSyncReady,
                     onTogglePrayerAlerts = { enabled ->
                         if (enabled) ensurePermissionThen { viewModel.togglePrayerAlerts(true) }
                         else viewModel.togglePrayerAlerts(false)
@@ -495,6 +512,7 @@ fun ManageScreen(
                 val postsList = (feedPostsState as? UiState.Success)?.data ?: emptyList()
                 val campaignsList = (campaignsState as? UiState.Success)?.data ?: emptyList()
                 val academyList = (academyQuestionsState as? UiState.Success)?.data ?: emptyList()
+                val reportsList = (allPostReportsState as? UiState.Success)?.data ?: emptyList()
 
                 val verifiedRaisedCents = donationsList
                     .filter { it.status == "VERIFIED" || it.status == "RECORDED" }
@@ -502,6 +520,7 @@ fun ManageScreen(
                 val pendingReceiptsCount = donationsList.count { it.status == "PENDING_REVIEW" }
                 val activeCampaignsCount = campaignsList.count { it.status == "ACTIVE" }
                 val pendingRequestsCount = requestsList.count { it.status != "RESOLVED" }
+                val openReportsCount = reportsList.count { it.status == "OPEN" }
 
                 item {
                     SectionHeader(
@@ -519,7 +538,8 @@ fun ManageScreen(
                         pendingReceiptsCount = pendingReceiptsCount,
                         activeCampaignsCount = activeCampaignsCount,
                         pendingRequestsCount = pendingRequestsCount,
-                        academyQuestionsCount = academyList.size
+                        academyQuestionsCount = academyList.size,
+                        openReportsCount = openReportsCount
                     )
                 }
 
@@ -527,7 +547,11 @@ fun ManageScreen(
                 item {
                     AdminPaymentConfigCard(
                         settings = paymentSettings,
-                        onConfigure = { showPaymentSettingsDialog = true }
+                        onConfigure = { showPaymentSettingsDialog = true },
+                        onUpdateNisab = {
+                            viewModel.clearNisabError()
+                            showNisabDialog = true
+                        }
                     )
                 }
 
@@ -566,6 +590,50 @@ fun ManageScreen(
                                         viewModel.rejectAdminRequest(
                                             req,
                                             "Your admin access request was declined at this time. Please contact mosque leadership for verification."
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Live Community Moderation Queue (Reported Feed Posts)
+                item {
+                    SectionHeader(
+                        title = "Community Moderation Queue",
+                        subtitle = if (openReportsCount > 0) "$openReportsCount flagged post(s) awaiting review" else "Review posts flagged by community members"
+                    )
+                }
+                when (val repState = allPostReportsState) {
+                    is UiState.Loading -> item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
+                    is UiState.Error -> item {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Flag,
+                            title = "Moderation queue unavailable",
+                            message = repState.message
+                        )
+                    }
+                    is UiState.Success -> {
+                        if (repState.data.isEmpty()) {
+                            item {
+                                EmptyStateCard(
+                                    icon = Icons.Rounded.Flag,
+                                    title = "All clear — no flagged posts",
+                                    message = "When members report a feed post, it appears here live for leadership review."
+                                )
+                            }
+                        } else {
+                            items(repState.data, key = { "rep_${it.id}" }) { report ->
+                                AdminPostReportCard(
+                                    report = report,
+                                    onRemovePost = { removeReportedPostTarget = report },
+                                    onDismiss = {
+                                        viewModel.resolvePostReport(
+                                            report = report,
+                                            newStatus = "DISMISSED",
+                                            resolutionNote = "Reviewed by admin; post complies with community guidelines.",
+                                            removePost = false
                                         )
                                     }
                                 )
@@ -756,6 +824,39 @@ fun ManageScreen(
             onSave = { updated ->
                 viewModel.savePaymentSettings(updated)
                 showPaymentSettingsDialog = false
+            }
+        )
+    }
+
+    if (showNisabDialog) {
+        UpdateNisabDialog(
+            settings = paymentSettings,
+            liveQuote = liveNisabQuote,
+            isFetching = isFetchingNisab,
+            fetchError = nisabFetchError,
+            onFetchLive = { currencyCode -> viewModel.fetchLiveNisab(currencyCode) },
+            onDismiss = { showNisabDialog = false },
+            onSave = { amount, standard, label ->
+                viewModel.applyNisabBenchmark(amount, standard, label)
+                showNisabDialog = false
+            }
+        )
+    }
+
+    removeReportedPostTarget?.let { report ->
+        ConfirmDeleteDialog(
+            title = "Remove Reported Post?",
+            message = "This will permanently delete ${report.postAuthorName}'s post from the Community Feed and mark this report RESOLVED.",
+            confirmLabel = "Remove Post",
+            onDismiss = { removeReportedPostTarget = null },
+            onConfirm = {
+                viewModel.resolvePostReport(
+                    report = report,
+                    newStatus = "RESOLVED",
+                    resolutionNote = "Post removed by mosque admin after moderation review.",
+                    removePost = true
+                )
+                removeReportedPostTarget = null
             }
         )
     }
@@ -1042,6 +1143,7 @@ private fun PostNoticeDialog(
 private fun NotificationPreferencesCard(
     prayerAlertsEnabled: Boolean,
     feedAlertsEnabled: Boolean,
+    pushSyncReady: Boolean,
     onTogglePrayerAlerts: (Boolean) -> Unit,
     onToggleFeedAlerts: (Boolean) -> Unit
 ) {
@@ -1065,16 +1167,20 @@ private fun NotificationPreferencesCard(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Realtime Device Notifications",
+                        text = "Realtime & Background Alerts",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Stay alerted for Adhan, announcements & community posts",
+                        text = if (pushSyncReady) {
+                            "Push notifications registered · Delivers even when closed"
+                        } else {
+                            "Syncing background push (FCM) registration..."
+                        },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (pushSyncReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -1086,7 +1192,7 @@ private fun NotificationPreferencesCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Daily Prayer Alerts", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Scheduled Adhan reminders", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Scheduled Adhan · Restores automatically after restart", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = prayerAlertsEnabled,
@@ -1100,8 +1206,8 @@ private fun NotificationPreferencesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Live Announcements & Feed", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Instant alerts when leadership or members post", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Announcements, Feed & Approvals", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text("Background push + live alerts when leadership or members post", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = feedAlertsEnabled,
@@ -1122,7 +1228,8 @@ private fun AdminCommandKpiGrid(
     pendingReceiptsCount: Int,
     activeCampaignsCount: Int,
     pendingRequestsCount: Int,
-    academyQuestionsCount: Int
+    academyQuestionsCount: Int,
+    openReportsCount: Int
 ) {
     val currencyText = remember(verifiedDonationsCents, currencyCode) {
         formatMoneyFromCents(verifiedDonationsCents, currencyCode)
@@ -1159,6 +1266,7 @@ private fun AdminCommandKpiGrid(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AdminKpiTile("Live Quiz Qs", "$academyQuestionsCount", Modifier.weight(1f))
+                AdminKpiTile("Open Reports", "$openReportsCount", Modifier.weight(1f))
             }
         }
     }
@@ -1167,8 +1275,22 @@ private fun AdminCommandKpiGrid(
 @Composable
 private fun AdminPaymentConfigCard(
     settings: PaymentSettings,
-    onConfigure: () -> Unit
+    onConfigure: () -> Unit,
+    onUpdateNisab: () -> Unit
 ) {
+    val activeCurrency = settings.currencyCode.ifBlank { "XAF" }
+    val nisabDisplay = remember(settings.nisabAmount, activeCurrency) {
+        formatMoney(settings.nisabAmount.toDouble(), activeCurrency)
+    }
+    val nisabMeta = remember(settings.nisabStandard, settings.nisabUpdatedLabel) {
+        settings.nisabUpdatedLabel.ifBlank {
+            when (settings.nisabStandard) {
+                "GOLD" -> "Gold (85g)"
+                "SILVER" -> "Silver (595g)"
+                else -> "Manual benchmark"
+            }
+        }
+    }
     ElevatedCard(
         modifier = Modifier.fillMaxWidth().testTag("admin_payment_config_card"),
         shape = MaterialTheme.shapes.medium,
@@ -1176,33 +1298,175 @@ private fun AdminPaymentConfigCard(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
         )
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
-                contentAlignment = Alignment.Center
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Icon(Icons.Rounded.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Payment Accounts ($activeCurrency)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    val summary = buildList {
+                        if (settings.mtnMomoNumber.isNotBlank()) add("MTN MoMo")
+                        if (settings.orangeMoneyNumber.isNotBlank()) add("Orange Money")
+                        if (settings.bankAccountNumber.isNotBlank()) add("Bank")
+                    }.joinToString(" · ").ifBlank { "No account details configured yet" }
+                    Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                FilledTonalButton(
+                    onClick = onConfigure,
+                    modifier = Modifier.testTag("manage_configure_payments_button")
+                ) {
+                    Text(if (settings.hasAnyAccountConfigured) "Edit" else "Set Up")
+                }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Payment Accounts (${settings.currencyCode})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                val summary = buildList {
-                    if (settings.mtnMomoNumber.isNotBlank()) add("MTN MoMo")
-                    if (settings.orangeMoneyNumber.isNotBlank()) add("Orange Money")
-                    if (settings.bankAccountNumber.isNotBlank()) add("Bank")
-                }.joinToString(" · ").ifBlank { "No account details configured yet" }
-                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            FilledTonalButton(
-                onClick = onConfigure,
-                modifier = Modifier.testTag("manage_configure_payments_button")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(if (settings.hasAnyAccountConfigured) "Edit" else "Set Up")
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(MaterialTheme.colorScheme.secondaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Scale, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Zakat Nisab Benchmark", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "$nisabDisplay · $nisabMeta",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = onUpdateNisab,
+                    modifier = Modifier.testTag("manage_update_nisab_button")
+                ) {
+                    Text("Nisab")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminPostReportCard(
+    report: PostReport,
+    onRemovePost: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val reasonLabel = PostReportReason.safeValueOf(report.reason).label
+    val statusBg = when (report.status) {
+        "RESOLVED" -> MaterialTheme.colorScheme.primaryContainer
+        "DISMISSED" -> MaterialTheme.colorScheme.surfaceVariant
+        else -> MaterialTheme.colorScheme.errorContainer
+    }
+    val statusFg = when (report.status) {
+        "RESOLVED" -> MaterialTheme.colorScheme.onPrimaryContainer
+        "DISMISSED" -> MaterialTheme.colorScheme.onSurfaceVariant
+        else -> MaterialTheme.colorScheme.onErrorContainer
+    }
+
+    ElevatedCard(
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth().testTag("admin_post_report_card_${report.id}"),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                InfoBadge(
+                    label = reasonLabel,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+                InfoBadge(
+                    label = report.status,
+                    containerColor = statusBg,
+                    contentColor = statusFg
+                )
+            }
+            Text(
+                text = "Post by ${report.postAuthorName.ifBlank { "Member" }}",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (report.postExcerpt.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = report.postExcerpt,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+            Text(
+                text = "Reported by ${report.reporterName.ifBlank { "Member" }} · ${report.dateLabel}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (report.details.isNotBlank()) {
+                Text(
+                    text = "\"${report.details}\"",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (report.status == "OPEN") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onRemovePost,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.weight(1f).testTag("remove_reported_post_button_${report.id}")
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Remove Post")
+                    }
+                    OutlinedButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("dismiss_post_report_button_${report.id}")
+                    ) {
+                        Text("Dismiss")
+                    }
+                }
+            } else if (report.resolutionNote.isNotBlank()) {
+                Text(
+                    text = report.resolutionNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
             }
         }
     }

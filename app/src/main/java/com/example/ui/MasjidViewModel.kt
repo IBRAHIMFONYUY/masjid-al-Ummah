@@ -21,6 +21,7 @@ import com.example.data.DonationRecord
 import com.example.data.Enrollment
 import com.example.data.EventCategory
 import com.example.data.EventRsvp
+import com.example.data.FcmTokenManager
 import com.example.data.FeedCategory
 import com.example.data.FeedComment
 import com.example.data.FeedMediaType
@@ -37,18 +38,23 @@ import com.example.data.MasjidGeminiService
 import com.example.data.MasjidRepository
 import com.example.data.MemberPrivateInfo
 import com.example.data.MemberProfile
+import com.example.data.LiveNisabQuote
 import com.example.data.MemberRole
 import com.example.data.MosqueEvent
 import com.example.data.MosqueInfoData
 import com.example.data.NetworkMonitor
 import com.example.data.NextPrayerCountdown
+import com.example.data.NisabRateService
 import com.example.data.NoticeAudience
 import com.example.data.NotificationHelper
 import com.example.data.PaymentMethod
 import com.example.data.PaymentSettings
+import com.example.data.PostReport
+import com.example.data.PostReportReason
 import com.example.data.PrayerTimesService
 import com.example.data.QuranApiService
 import com.example.data.QuranBookmark
+import com.example.data.QuranReciter
 import com.example.data.QuranSurahContent
 import com.example.data.QuranSurahSummary
 import com.example.data.ServiceRequest
@@ -72,6 +78,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -139,6 +146,9 @@ class MasjidViewModel(
     private val _feedAlertsEnabled = MutableStateFlow(true)
     val feedAlertsEnabled: StateFlow<Boolean> = _feedAlertsEnabled.asStateFlow()
 
+    private val _pushSyncReady = MutableStateFlow(false)
+    val pushSyncReady: StateFlow<Boolean> = _pushSyncReady.asStateFlow()
+
     // --- Live Qur'an Reader ---
     private val _surahListState = MutableStateFlow<UiState<List<QuranSurahSummary>>>(UiState.Loading)
     val surahListState: StateFlow<UiState<List<QuranSurahSummary>>> = _surahListState.asStateFlow()
@@ -146,12 +156,29 @@ class MasjidViewModel(
     private val _currentSurahState = MutableStateFlow<UiState<QuranSurahContent>?>(null)
     val currentSurahState: StateFlow<UiState<QuranSurahContent>?> = _currentSurahState.asStateFlow()
 
+    private val _selectedReciter = MutableStateFlow(QuranReciter.ALAFASY)
+    val selectedReciter: StateFlow<QuranReciter> = _selectedReciter.asStateFlow()
+
+    private val _pendingScrollAyah = MutableStateFlow<Int?>(null)
+    val pendingScrollAyah: StateFlow<Int?> = _pendingScrollAyah.asStateFlow()
+
+    // --- Live Nisab Spot Rate ---
+    private val _liveNisabQuote = MutableStateFlow<LiveNisabQuote?>(null)
+    val liveNisabQuote: StateFlow<LiveNisabQuote?> = _liveNisabQuote.asStateFlow()
+
+    private val _isFetchingNisab = MutableStateFlow(false)
+    val isFetchingNisab: StateFlow<Boolean> = _isFetchingNisab.asStateFlow()
+
+    private val _nisabFetchError = MutableStateFlow<String?>(null)
+    val nisabFetchError: StateFlow<String?> = _nisabFetchError.asStateFlow()
+
     // --- Seen IDs for Real-Time Device Notifications (skip initial load) ---
     private var seenAnnouncements: MutableSet<String>? = null
     private var seenCampaigns: MutableSet<String>? = null
     private var seenPosts: MutableSet<String>? = null
     private var seenAdminRequests: MutableSet<String>? = null
     private var seenPendingDonations: MutableSet<String>? = null
+    private var seenOpenPostReports: MutableSet<String>? = null
     private var myDonationStatuses: MutableMap<String, String>? = null
     private var lastObservedMyRequestStatus: String? = null
     private var hasObservedInitialMyRequest: Boolean = false
@@ -228,6 +255,12 @@ class MasjidViewModel(
             if (isAdmin) repository.observeAllAdminRequestsForAdmin() else flowOf(emptyList())
         }.asUiState("Failed to load admin approval requests.")
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allPostReportsState: StateFlow<UiState<List<PostReport>>> =
+        adminAccessFlow.flatMapLatest { isAdmin ->
+            if (isAdmin) repository.observePostReportsForAdmin() else flowOf(emptyList())
+        }.asUiState("Failed to load moderation queue.")
+
     val academyQuestionsState: StateFlow<UiState<List<AcademyQuestion>>> =
         repository.observeAcademyQuestions().asUiState("Failed to load academy questions.")
 
@@ -236,6 +269,9 @@ class MasjidViewModel(
 
     val quranBookmarkState: StateFlow<UiState<QuranBookmark?>> =
         repository.observeMyQuranBookmark().asUiState("Failed to load Qur'an bookmark.")
+
+    val quranBookmarksState: StateFlow<UiState<List<QuranBookmark>>> =
+        repository.observeAllQuranBookmarks().asUiState("Failed to load saved ayah bookmarks.")
 
     val enrollmentsState: StateFlow<UiState<List<Enrollment>>> =
         repository.observeMyEnrollments().asUiState("Failed to load enrollments.")
@@ -267,6 +303,7 @@ class MasjidViewModel(
         startPrayerCountdownTicker()
         loadInitialPreferencesAndPrayers()
         startRealtimeNotificationWatchers()
+        startPushTokenSyncWatcher()
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -372,6 +409,9 @@ class MasjidViewModel(
     private fun loadInitialPreferencesAndPrayers() {
         val pService = prayerService ?: return
         viewModelScope.launch {
+            quranService?.let { qService ->
+                _selectedReciter.value = qService.getSelectedReciter()
+            }
             _prayerAlertsEnabled.value = pService.getPrayerAlertsEnabled()
             _feedAlertsEnabled.value = pService.getFeedAlertsEnabled()
             val data = pService.fetchPrayerTimes()
@@ -381,6 +421,29 @@ class MasjidViewModel(
                 NotificationHelper.schedulePrayerAlerts(context, data.prayers)
             }
         }
+    }
+
+    private fun startPushTokenSyncWatcher() {
+        val ctx = context ?: return
+        viewModelScope.launch {
+            combine(adminAccessFlow, feedAlertsEnabled, _adminStatusChecked) { isAdmin, feedEnabled, checked ->
+                Triple(isAdmin, feedEnabled, checked)
+            }.collect { (isAdmin, feedEnabled, checked) ->
+                if (!checked) return@collect
+                val result = FcmTokenManager.syncTokenToFirestore(
+                    context = ctx,
+                    repository = repository,
+                    isAdmin = isAdmin,
+                    feedAlertsEnabled = feedEnabled
+                )
+                _pushSyncReady.value = result.isSuccess
+            }
+        }
+    }
+
+    suspend fun prepareForSignOut() {
+        val ctx = context ?: return
+        FcmTokenManager.clearOnSignOut(ctx, repository)
     }
 
     private fun startPrayerCountdownTicker() {
@@ -526,6 +589,31 @@ class MasjidViewModel(
                 }
             }
         }
+
+        // Notify admins in real time when a member reports a feed post
+        viewModelScope.launch {
+            adminAccessFlow.flatMapLatest { isAdmin ->
+                if (isAdmin) repository.observePostReportsForAdmin() else flowOf(emptyList())
+            }.catch { }.collect { list ->
+                val open = list.filter { it.status == "OPEN" }
+                val currentIds = open.map { it.id }.toMutableSet()
+                val seen = seenOpenPostReports
+                if (seen == null) {
+                    if (adminAccess) seenOpenPostReports = currentIds
+                } else {
+                    open.firstOrNull { it.id !in seen }?.let { newest ->
+                        NotificationHelper.showNotification(
+                            ctx,
+                            NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                            9000 + newest.id.hashCode().and(0x03FF),
+                            "Post Reported for Moderation",
+                            "${newest.reporterName} flagged a post (${PostReportReason.safeValueOf(newest.reason).label})."
+                        )
+                    }
+                    seen.addAll(currentIds)
+                }
+            }
+        }
     }
 
     fun refreshPrayerTimes(city: String? = null, country: String? = null) {
@@ -564,7 +652,7 @@ class MasjidViewModel(
         viewModelScope.launch {
             pService.setFeedAlertsEnabled(enabled)
             _feedAlertsEnabled.value = enabled
-            _feedback.tryEmit(if (enabled) "Realtime community alerts enabled." else "Community alerts muted.")
+            _feedback.tryEmit(if (enabled) "Realtime & background community alerts enabled." else "Community alerts muted.")
         }
     }
 
@@ -595,13 +683,54 @@ class MasjidViewModel(
         }
     }
 
+    fun openSurahAtAyah(number: Int, ayahNumber: Int) {
+        _pendingScrollAyah.value = ayahNumber
+        val current = (_currentSurahState.value as? UiState.Success)?.data
+        if (current == null || current.summary.number != number) {
+            openSurah(number)
+        }
+    }
+
+    fun consumePendingScrollAyah() {
+        _pendingScrollAyah.value = null
+    }
+
     fun closeSurahReader() {
+        _pendingScrollAyah.value = null
         _currentSurahState.value = null
+    }
+
+    fun setReciter(reciter: QuranReciter) {
+        _selectedReciter.value = reciter
+        viewModelScope.launch {
+            quranService?.setSelectedReciter(reciter)
+        }
     }
 
     fun saveQuranBookmark(surahNumber: Int, surahName: String, ayahNumber: Int) =
         launchMutation("Bookmarked $surahName · Ayah $ayahNumber.") {
             repository.saveQuranBookmark(surahNumber, surahName, ayahNumber)
+        }
+
+    fun saveAyahBookmark(
+        surahNumber: Int,
+        surahName: String,
+        ayahNumber: Int,
+        note: String,
+        excerpt: String
+    ) = launchMutation("Saved bookmark for $surahName · Ayah $ayahNumber.") {
+        repository.saveAyahBookmark(surahNumber, surahName, ayahNumber, note, excerpt)
+    }
+
+    fun updateLastReadBookmark(surahNumber: Int, surahName: String, ayahNumber: Int) {
+        viewModelScope.launch {
+            repository.updateLastReadBookmark(surahNumber, surahName, ayahNumber)
+        }
+    }
+
+    fun removeQuranBookmark(bookmarkId: String, label: String = "bookmark") =
+        launchMutation("Removed $label.") {
+            repository.removeQuranBookmark(bookmarkId)
         }
 
     // --- Islamic Academy ---
@@ -623,6 +752,29 @@ class MasjidViewModel(
     ) = launchMutation("New Academy question published live!") {
         repository.createAcademyQuestion(topic, questionType, prompt, options, correctIndex, explanation, reference)
     }
+
+    fun updateAcademyQuestion(
+        questionId: String,
+        topic: AcademyTopic,
+        questionType: String,
+        prompt: String,
+        options: List<String>,
+        correctIndex: Int,
+        explanation: String,
+        reference: String
+    ) = launchMutation("Academy question updated.") {
+        repository.updateAcademyQuestion(questionId, topic, questionType, prompt, options, correctIndex, explanation, reference)
+    }
+
+    fun setAcademyQuestionStatus(questionId: String, status: String) =
+        launchMutation(if (status == "ARCHIVED") "Question archived." else "Question restored to Academy.") {
+            repository.setAcademyQuestionStatus(questionId, status)
+        }
+
+    fun deleteAcademyQuestion(questionId: String) =
+        launchMutation("Academy question deleted.") {
+            repository.deleteAcademyQuestion(questionId)
+        }
 
     suspend fun generateAcademyQuestionWithGemini(topic: AcademyTopic): Result<AcademyQuestion> =
         geminiService.generateAcademyQuestion(topic)
@@ -704,6 +856,23 @@ class MasjidViewModel(
             repository.deleteFeedPost(postId)
         }
 
+    fun reportFeedPost(post: FeedPost, reason: PostReportReason, details: String) =
+        launchMutation("Thank you — report sent to mosque admins for review.") {
+            repository.reportFeedPost(post, currentUserName, reason, details)
+        }
+
+    fun resolvePostReport(
+        report: PostReport,
+        newStatus: String,
+        resolutionNote: String,
+        removePost: Boolean
+    ) = launchMutation(
+        if (removePost) "Reported post removed & report resolved."
+        else "Report marked ${newStatus.lowercase().replaceFirstChar { it.uppercase() }}."
+    ) {
+        repository.resolvePostReport(report, newStatus, resolutionNote, removePost)
+    }
+
     // --- Baitul Mal Campaigns ---
 
     fun launchCampaign(
@@ -717,9 +886,67 @@ class MasjidViewModel(
         repository.launchCampaign(title, description, fundType, goalAmount, currency, deadlineLabel)
     }
 
+    fun updateCampaign(
+        campaignId: String,
+        title: String,
+        description: String,
+        goalAmount: Double,
+        currency: String,
+        deadlineLabel: String
+    ) = launchMutation("Campaign updated.") {
+        repository.updateCampaign(campaignId, title, description, goalAmount, currency, deadlineLabel)
+    }
+
+    fun setCampaignStatus(campaignId: String, status: String) =
+        launchMutation(
+            when (status) {
+                "CLOSED" -> "Campaign closed to new contributions."
+                "ARCHIVED" -> "Campaign archived."
+                else -> "Campaign reopened."
+            }
+        ) {
+            repository.setCampaignStatus(campaignId, status)
+        }
+
+    fun deleteCampaign(campaignId: String) =
+        launchMutation("Campaign deleted.") {
+            repository.deleteCampaign(campaignId)
+        }
+
     fun savePaymentSettings(settings: PaymentSettings) =
         launchMutation("Payment account instructions updated live!") {
             repository.savePaymentSettings(settings)
+        }
+
+    fun fetchLiveNisab(currencyCode: String) {
+        viewModelScope.launch {
+            _isFetchingNisab.value = true
+            _nisabFetchError.value = null
+            NisabRateService.fetchLiveNisab(currencyCode)
+                .onSuccess { quote ->
+                    _liveNisabQuote.value = quote
+                }
+                .onFailure { err ->
+                    _nisabFetchError.value = "Could not reach live spot rates. Enter Nisab manually or retry."
+                }
+            _isFetchingNisab.value = false
+        }
+    }
+
+    fun clearNisabError() {
+        _nisabFetchError.value = null
+    }
+
+    fun applyNisabBenchmark(amount: Long, standard: String, updatedLabel: String) =
+        launchMutation("Live Nisab benchmark updated.") {
+            val current = paymentSettingsState.value
+            repository.savePaymentSettings(
+                current.copy(
+                    nisabAmount = amount,
+                    nisabStandard = standard,
+                    nisabUpdatedLabel = updatedLabel
+                )
+            )
         }
 
     // --- Admin Service Request Management ---
@@ -757,6 +984,26 @@ class MasjidViewModel(
             repository.createAnnouncement(title, body, category, pinned, currentUserName)
         }
 
+    fun updateAnnouncement(id: String, title: String, body: String, category: AnnouncementCategory, pinned: Boolean) =
+        launchMutation("Announcement updated.") {
+            repository.updateAnnouncement(id, title, body, category, pinned)
+        }
+
+    fun setAnnouncementPinned(id: String, pinned: Boolean) =
+        launchMutation(if (pinned) "Announcement pinned to top." else "Announcement unpinned.") {
+            repository.setAnnouncementPinned(id, pinned)
+        }
+
+    fun setAnnouncementStatus(id: String, status: String) =
+        launchMutation(if (status == "ARCHIVED") "Announcement archived." else "Announcement restored.") {
+            repository.setAnnouncementStatus(id, status)
+        }
+
+    fun deleteAnnouncement(id: String) =
+        launchMutation("Announcement deleted.") {
+            repository.deleteAnnouncement(id)
+        }
+
     fun createEvent(
         title: String,
         description: String,
@@ -769,6 +1016,35 @@ class MasjidViewModel(
         repository.createEvent(title, description, dateLabel, timeLabel, location, category, capacity)
     }
 
+    fun updateEvent(
+        id: String,
+        title: String,
+        description: String,
+        dateLabel: String,
+        timeLabel: String,
+        location: String,
+        category: EventCategory,
+        capacity: Long
+    ) = launchMutation("Event updated.") {
+        repository.updateEvent(id, title, description, dateLabel, timeLabel, location, category, capacity)
+    }
+
+    fun setEventStatus(id: String, status: String) =
+        launchMutation(
+            when (status) {
+                "CLOSED" -> "Event RSVPs closed."
+                "ARCHIVED" -> "Event archived."
+                else -> "Event reopened."
+            }
+        ) {
+            repository.setEventStatus(id, status)
+        }
+
+    fun deleteEvent(id: String) =
+        launchMutation("Event deleted.") {
+            repository.deleteEvent(id)
+        }
+
     fun createProgram(
         title: String,
         instructor: String,
@@ -780,6 +1056,35 @@ class MasjidViewModel(
     ) = launchMutation("Program added.") {
         repository.createProgram(title, instructor, summary, schedule, track, level, totalLessons)
     }
+
+    fun updateProgram(
+        id: String,
+        title: String,
+        instructor: String,
+        summary: String,
+        schedule: String,
+        track: LearningTrack,
+        level: LearningLevel,
+        totalLessons: Long
+    ) = launchMutation("Program updated.") {
+        repository.updateProgram(id, title, instructor, summary, schedule, track, level, totalLessons)
+    }
+
+    fun setProgramStatus(id: String, status: String) =
+        launchMutation(
+            when (status) {
+                "CLOSED" -> "Program enrollment closed."
+                "ARCHIVED" -> "Program archived."
+                else -> "Program reopened."
+            }
+        ) {
+            repository.setProgramStatus(id, status)
+        }
+
+    fun deleteProgram(id: String) =
+        launchMutation("Program deleted.") {
+            repository.deleteProgram(id)
+        }
 
     fun enrollInProgram(program: LearningProgram) =
         launchMutation("Enrolled in ${program.title}.") {

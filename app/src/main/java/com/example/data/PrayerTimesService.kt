@@ -48,6 +48,7 @@ class PrayerTimesService(private val context: Context) {
         private val KEY_CACHED_JSON = stringPreferencesKey("prayer_cached_json")
         private val KEY_PRAYER_ALERTS = booleanPreferencesKey("prayer_alerts_enabled")
         private val KEY_FEED_ALERTS = booleanPreferencesKey("feed_alerts_enabled")
+        private val KEY_DEVICE_ID = stringPreferencesKey("fcm_device_install_id")
 
         const val DEFAULT_CITY = "Yaounde"
         const val DEFAULT_COUNTRY = "Cameroon"
@@ -58,6 +59,14 @@ class PrayerTimesService(private val context: Context) {
         val city = prefs[KEY_CITY] ?: DEFAULT_CITY
         val country = prefs[KEY_COUNTRY] ?: DEFAULT_COUNTRY
         return city to country
+    }
+
+    suspend fun getOrCreateDeviceId(): String {
+        val existing = context.masjidPrefs.data.first()[KEY_DEVICE_ID]
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "dev_" + java.util.UUID.randomUUID().toString().replace("-", "").take(24)
+        context.masjidPrefs.edit { it[KEY_DEVICE_ID] = generated }
+        return generated
     }
 
     suspend fun getPrayerAlertsEnabled(): Boolean =
@@ -72,6 +81,31 @@ class PrayerTimesService(private val context: Context) {
 
     suspend fun setFeedAlertsEnabled(enabled: Boolean) {
         context.masjidPrefs.edit { it[KEY_FEED_ALERTS] = enabled }
+    }
+
+    /**
+     * Reads cached prayer schedule from DataStore without waiting on network I/O.
+     * Used by PrayerBootReceiver immediately after device restart or timezone change.
+     */
+    suspend fun getCachedOrFallbackPrayerData(): LivePrayerData = withContext(Dispatchers.IO) {
+        val prefs = context.masjidPrefs.data.first()
+        val targetCity = prefs[KEY_CITY] ?: DEFAULT_CITY
+        val targetCountry = prefs[KEY_COUNTRY] ?: DEFAULT_COUNTRY
+        val cached = prefs[KEY_CACHED_JSON]
+        if (!cached.isNullOrBlank()) {
+            runCatching {
+                return@withContext parseAladhanResponse(cached, targetCity, targetCountry, isLive = false)
+            }
+        }
+        LivePrayerData(
+            city = targetCity,
+            country = targetCountry,
+            hijriDate = "Cached schedule",
+            gregorianDate = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Calendar.getInstance().time),
+            prayers = MosqueInfoData.prayerSchedule,
+            isLiveFromApi = false,
+            updatedLabel = "Offline schedule"
+        )
     }
 
     suspend fun fetchPrayerTimes(

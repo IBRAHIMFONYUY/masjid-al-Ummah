@@ -375,17 +375,33 @@
     },
     "QuranBookmark": {
       "title": "QuranBookmark",
-      "description": "Per-user synced Noble Qur'an reading bookmark.",
+      "description": "Per-user synced Noble Qur'an reading and ayah bookmarks with optional study notes.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "surahNumber": { "type": "integer" },
         "surahName": { "type": "string" },
         "ayahNumber": { "type": "integer" },
+        "note": { "type": "string" },
+        "excerpt": { "type": "string" },
         "updatedLabel": { "type": "string" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "surahNumber", "surahName", "ayahNumber", "updatedAt"]
+    },
+    "FcmDeviceToken": {
+      "title": "FcmDeviceToken",
+      "description": "Per-user per-device Firebase Cloud Messaging registration token for closed-app push notifications.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "token": { "type": "string" },
+        "platform": { "type": "string", "enum": ["ANDROID"] },
+        "feedAlertsEnabled": { "type": "boolean" },
+        "isAdmin": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "token", "platform", "feedAlertsEnabled", "isAdmin", "updatedAt"]
     }
   },
   "firestore": {
@@ -399,6 +415,7 @@
     "/users/{userId}/serviceRequests/{requestId}": { "schema": "ServiceRequest", "description": "Private community aid, Nikah, Aqiqah & support requests" },
     "/users/{userId}/academyProgress/{topicId}": { "schema": "AcademyProgress", "description": "Per-user synced Academy XP and accuracy" },
     "/users/{userId}/quranBookmarks/{bookmarkId}": { "schema": "QuranBookmark", "description": "Per-user synced Qur'an bookmark" },
+    "/users/{userId}/fcmTokens/{deviceId}": { "schema": "FcmDeviceToken", "description": "Per-device FCM registration token for background push notifications" },
     "/academyQuestions/{questionId}": { "schema": "AcademyQuestion", "description": "Live Islamic Academy quiz & scenario questions" },
     "/feedPosts/{postId}": { "schema": "FeedPost", "description": "Public Islamic community feed posts" },
     "/feedPosts/{postId}/likes/{userId}": { "schema": "FeedLike", "description": "Per-user post likes" },
@@ -411,6 +428,7 @@
     "/campaigns/{campaignId}": { "schema": "BaitulMalCampaign", "description": "Admin-launched Baitul Mal campaigns" },
     "/settings/paymentConfig": { "schema": "PaymentSettings", "description": "Admin-configured payment accounts, USSD codes, currency & Nisab" },
     "/donations/{donationId}": { "schema": "DonationRecord", "description": "Private member donation and Zakat receipt review records" },
-    "/financialReports/{reportId}": { "schema": "FinancialReport", "description": "Published financial transparency reports" }
+    "/financialReports/{reportId}": { "schema": "FinancialReport", "description": "Published financial transparency reports" },
+    "/postReports/{reportId}": { "schema": "PostReport", "description": "Member-submitted moderation reports for community feed posts" }
   }
 }

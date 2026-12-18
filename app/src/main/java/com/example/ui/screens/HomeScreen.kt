@@ -97,6 +97,8 @@ import com.example.data.NextPrayerCountdown
 import com.example.data.NotificationHelper
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
+import com.example.ui.components.AdminLifecycleMenu
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.GeometricStarWatermark
 import com.example.ui.components.InfoBadge
@@ -117,7 +119,15 @@ fun HomeScreen(
     val prayerAlertsEnabled by viewModel.prayerAlertsEnabled.collectAsStateWithLifecycle()
 
     var showAnnouncementDialog by remember { mutableStateOf(false) }
+    var editingAnnouncement by remember { mutableStateOf<Announcement?>(null) }
+    var deletingAnnouncement by remember { mutableStateOf<Announcement?>(null) }
+    var showArchivedAnnouncements by remember { mutableStateOf(false) }
+
     var showEventDialog by remember { mutableStateOf(false) }
+    var editingEvent by remember { mutableStateOf<MosqueEvent?>(null) }
+    var deletingEvent by remember { mutableStateOf<MosqueEvent?>(null) }
+    var showArchivedEvents by remember { mutableStateOf(false) }
+
     var showLocationDialog by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -207,11 +217,27 @@ fun HomeScreen(
                     )
                 }
                 is UiState.Success -> {
-                    if (state.data.isEmpty()) {
+                    val archivedCount = state.data.count { it.status == "ARCHIVED" }
+                    val visibleAnnouncements = state.data.filter {
+                        it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedAnnouncements)
+                    }
+                    if (viewModel.adminAccess && archivedCount > 0) {
+                        item {
+                            Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                FilterChip(
+                                    selected = showArchivedAnnouncements,
+                                    onClick = { showArchivedAnnouncements = !showArchivedAnnouncements },
+                                    label = { Text(if (showArchivedAnnouncements) "Hide archived ($archivedCount)" else "Show archived ($archivedCount)") },
+                                    modifier = Modifier.testTag("toggle_archived_announcements_chip")
+                                )
+                            }
+                        }
+                    }
+                    if (visibleAnnouncements.isEmpty()) {
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Campaign,
-                                title = "No announcements yet",
+                                title = "No active announcements",
                                 message = "Friday reminders, Ramadan schedules, and urgent notices will appear here.",
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 action = if (viewModel.adminAccess) {
@@ -229,9 +255,17 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        items(state.data, key = { it.id }) { announcement ->
+                        items(visibleAnnouncements, key = { it.id }) { announcement ->
                             AnnouncementCard(
                                 announcement = announcement,
+                                isAdmin = viewModel.adminAccess,
+                                onEdit = { editingAnnouncement = announcement },
+                                onTogglePin = { viewModel.setAnnouncementPinned(announcement.id, !announcement.pinned) },
+                                onToggleArchive = {
+                                    val next = if (announcement.status == "ARCHIVED") "ACTIVE" else "ARCHIVED"
+                                    viewModel.setAnnouncementStatus(announcement.id, next)
+                                },
+                                onDelete = { deletingAnnouncement = announcement },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -269,7 +303,23 @@ fun HomeScreen(
                     )
                 }
                 is UiState.Success -> {
-                    if (state.data.isEmpty()) {
+                    val archivedEvents = state.data.count { it.status == "ARCHIVED" }
+                    val visibleEvents = state.data.filter {
+                        it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedEvents)
+                    }
+                    if (viewModel.adminAccess && archivedEvents > 0) {
+                        item {
+                            Row(modifier = Modifier.padding(horizontal = 16.dp)) {
+                                FilterChip(
+                                    selected = showArchivedEvents,
+                                    onClick = { showArchivedEvents = !showArchivedEvents },
+                                    label = { Text(if (showArchivedEvents) "Hide archived ($archivedEvents)" else "Show archived ($archivedEvents)") },
+                                    modifier = Modifier.testTag("toggle_archived_events_chip")
+                                )
+                            }
+                        }
+                    }
+                    if (visibleEvents.isEmpty()) {
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Event,
@@ -291,10 +341,11 @@ fun HomeScreen(
                             )
                         }
                     } else {
-                        items(state.data, key = { it.id }) { event ->
+                        items(visibleEvents, key = { it.id }) { event ->
                             EventCard(
                                 event = event,
                                 joined = joinedTargetIds.contains(event.id),
+                                isAdmin = viewModel.adminAccess,
                                 onToggleRsvp = {
                                     viewModel.toggleRsvp(
                                         targetId = event.id,
@@ -303,6 +354,16 @@ fun HomeScreen(
                                         currentlyJoined = joinedTargetIds.contains(event.id)
                                     )
                                 },
+                                onEdit = { editingEvent = event },
+                                onToggleClose = {
+                                    val next = if (event.status == "CLOSED") "ACTIVE" else "CLOSED"
+                                    viewModel.setEventStatus(event.id, next)
+                                },
+                                onToggleArchive = {
+                                    val next = if (event.status == "ARCHIVED") "ACTIVE" else "ARCHIVED"
+                                    viewModel.setEventStatus(event.id, next)
+                                },
+                                onDelete = { deletingEvent = event },
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
@@ -496,22 +557,66 @@ fun HomeScreen(
         }
     }
 
-    if (showAnnouncementDialog) {
+    if (showAnnouncementDialog || editingAnnouncement != null) {
+        val editing = editingAnnouncement
         CreateAnnouncementDialog(
-            onDismiss = { showAnnouncementDialog = false },
-            onSubmit = { title, body, category, pinned ->
-                viewModel.createAnnouncement(title, body, category, pinned)
+            initial = editing,
+            onDismiss = {
                 showAnnouncementDialog = false
+                editingAnnouncement = null
+            },
+            onSubmit = { title, body, category, pinned ->
+                if (editing != null) {
+                    viewModel.updateAnnouncement(editing.id, title, body, category, pinned)
+                } else {
+                    viewModel.createAnnouncement(title, body, category, pinned)
+                }
+                showAnnouncementDialog = false
+                editingAnnouncement = null
             }
         )
     }
 
-    if (showEventDialog) {
+    deletingAnnouncement?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Announcement?",
+            message = "Permanently remove \"${target.title}\" for all members?",
+            onDismiss = { deletingAnnouncement = null },
+            onConfirm = {
+                viewModel.deleteAnnouncement(target.id)
+                deletingAnnouncement = null
+            }
+        )
+    }
+
+    if (showEventDialog || editingEvent != null) {
+        val editing = editingEvent
         CreateEventDialog(
-            onDismiss = { showEventDialog = false },
-            onSubmit = { title, desc, date, time, location, category, capacity ->
-                viewModel.createEvent(title, desc, date, time, location, category, capacity)
+            initial = editing,
+            onDismiss = {
                 showEventDialog = false
+                editingEvent = null
+            },
+            onSubmit = { title, desc, date, time, location, category, capacity ->
+                if (editing != null) {
+                    viewModel.updateEvent(editing.id, title, desc, date, time, location, category, capacity)
+                } else {
+                    viewModel.createEvent(title, desc, date, time, location, category, capacity)
+                }
+                showEventDialog = false
+                editingEvent = null
+            }
+        )
+    }
+
+    deletingEvent?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Event?",
+            message = "Permanently remove \"${target.title}\" from the mosque calendar?",
+            onDismiss = { deletingEvent = null },
+            onConfirm = {
+                viewModel.deleteEvent(target.id)
+                deletingEvent = null
             }
         )
     }
@@ -892,16 +997,26 @@ private fun EditPrayerLocationDialog(
 @Composable
 private fun AnnouncementCard(
     announcement: Announcement,
+    isAdmin: Boolean,
+    onEdit: () -> Unit,
+    onTogglePin: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isArchived = announcement.status == "ARCHIVED"
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+            containerColor = if (isArchived) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            }
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = if (isAdmin) 6.dp else 16.dp, top = if (isAdmin) 6.dp else 16.dp, bottom = 16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -909,7 +1024,8 @@ private fun AnnouncementCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     if (announcement.pinned) {
                         Icon(
@@ -922,31 +1038,54 @@ private fun AnnouncementCard(
                     InfoBadge(
                         label = AnnouncementCategory.safeValueOf(announcement.category).label
                     )
+                    if (isArchived) {
+                        InfoBadge(
+                            label = "Archived",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = announcement.dateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isAdmin) {
+                        AdminLifecycleMenu(
+                            tagPrefix = "announcement_${announcement.id}",
+                            isPinned = announcement.pinned,
+                            status = announcement.status,
+                            supportsCloseToggle = false,
+                            onEdit = onEdit,
+                            onTogglePin = onTogglePin,
+                            onToggleArchive = onToggleArchive,
+                            onDelete = onDelete
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(if (isAdmin) 4.dp else 10.dp))
+            Column(modifier = Modifier.padding(end = if (isAdmin) 10.dp else 0.dp)) {
                 Text(
-                    text = announcement.dateLabel,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = announcement.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = announcement.body,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "By ${announcement.authorName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = announcement.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = announcement.body,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "By ${announcement.authorName}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
         }
     }
 }
@@ -955,84 +1094,142 @@ private fun AnnouncementCard(
 private fun EventCard(
     event: MosqueEvent,
     joined: Boolean,
+    isAdmin: Boolean,
     onToggleRsvp: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleClose: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isArchived = event.status == "ARCHIVED"
+    val isClosed = event.status == "CLOSED"
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.medium,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+            containerColor = if (isArchived) {
+                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLowest
+            }
         )
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(start = 16.dp, end = if (isAdmin) 6.dp else 16.dp, top = if (isAdmin) 6.dp else 16.dp, bottom = 16.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoBadge(
-                    label = EventCategory.safeValueOf(event.category).label,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Text(
-                    text = "${event.dateLabel} · ${event.timeLabel}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = event.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = event.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.LocationOn,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                    InfoBadge(
+                        label = EventCategory.safeValueOf(event.category).label,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
-                    Text(
-                        text = event.location,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                if (joined) {
-                    FilledTonalButton(
-                        onClick = onToggleRsvp,
-                        modifier = Modifier.testTag("rsvp_event_button_${event.id}")
-                    ) {
-                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Going")
+                    if (isArchived) {
+                        InfoBadge(
+                            label = "Archived",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else if (isClosed) {
+                        InfoBadge(
+                            label = "Closed",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
                     }
-                } else {
-                    Button(
-                        onClick = onToggleRsvp,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.testTag("rsvp_event_button_${event.id}")
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${event.dateLabel} · ${event.timeLabel}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (isAdmin) {
+                        AdminLifecycleMenu(
+                            tagPrefix = "event_${event.id}",
+                            status = event.status,
+                            supportsCloseToggle = true,
+                            onEdit = onEdit,
+                            onToggleClose = onToggleClose,
+                            onToggleArchive = onToggleArchive,
+                            onDelete = onDelete
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(if (isAdmin) 4.dp else 10.dp))
+            Column(modifier = Modifier.padding(end = if (isAdmin) 10.dp else 0.dp)) {
+                Text(
+                    text = event.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = event.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("RSVP")
+                        Icon(
+                            imageVector = Icons.Rounded.LocationOn,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = event.location,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    when {
+                        isArchived -> {
+                            FilledTonalButton(onClick = {}, enabled = false) {
+                                Text("Archived")
+                            }
+                        }
+                        isClosed -> {
+                            FilledTonalButton(onClick = {}, enabled = false) {
+                                Text("Closed")
+                            }
+                        }
+                        joined -> {
+                            FilledTonalButton(
+                                onClick = onToggleRsvp,
+                                modifier = Modifier.testTag("rsvp_event_button_${event.id}")
+                            ) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Going")
+                            }
+                        }
+                        else -> {
+                            Button(
+                                onClick = onToggleRsvp,
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                                modifier = Modifier.testTag("rsvp_event_button_${event.id}")
+                            ) {
+                                Text("RSVP")
+                            }
+                        }
                     }
                 }
             }
@@ -1189,17 +1386,25 @@ private fun ContactRow(icon: androidx.compose.ui.graphics.vector.ImageVector, te
 
 @Composable
 private fun CreateAnnouncementDialog(
+    initial: Announcement? = null,
     onDismiss: () -> Unit,
     onSubmit: (String, String, AnnouncementCategory, Boolean) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var body by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(AnnouncementCategory.COMMUNITY) }
-    var pinned by remember { mutableStateOf(false) }
+    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
+    var body by remember(initial?.id) { mutableStateOf(initial?.body ?: "") }
+    var category by remember(initial?.id) {
+        mutableStateOf(AnnouncementCategory.safeValueOf(initial?.category))
+    }
+    var pinned by remember(initial?.id) { mutableStateOf(initial?.pinned ?: false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Post Announcement", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                if (initial != null) "Edit Announcement" else "Post Announcement",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -1244,7 +1449,7 @@ private fun CreateAnnouncementDialog(
                 enabled = title.trim().length >= 3 && body.trim().length >= 5,
                 modifier = Modifier.testTag("submit_announcement_button")
             ) {
-                Text("Publish")
+                Text(if (initial != null) "Save Changes" else "Publish")
             }
         },
         dismissButton = {
@@ -1255,19 +1460,25 @@ private fun CreateAnnouncementDialog(
 
 @Composable
 private fun CreateEventDialog(
+    initial: MosqueEvent? = null,
     onDismiss: () -> Unit,
     onSubmit: (String, String, String, String, String, EventCategory, Long) -> Unit
 ) {
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var dateLabel by remember { mutableStateOf("Friday, Dec 25") }
-    var timeLabel by remember { mutableStateOf("6:30 PM") }
-    var location by remember { mutableStateOf("Main Prayer Hall") }
-    var category by remember { mutableStateOf(EventCategory.FAMILY) }
+    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
+    var description by remember(initial?.id) { mutableStateOf(initial?.description ?: "") }
+    var dateLabel by remember(initial?.id) { mutableStateOf(initial?.dateLabel ?: "Friday, Dec 25") }
+    var timeLabel by remember(initial?.id) { mutableStateOf(initial?.timeLabel ?: "6:30 PM") }
+    var location by remember(initial?.id) { mutableStateOf(initial?.location ?: "Main Prayer Hall") }
+    var category by remember(initial?.id) { mutableStateOf(EventCategory.safeValueOf(initial?.category)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Create Mosque Event", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                if (initial != null) "Edit Mosque Event" else "Create Mosque Event",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1323,11 +1534,13 @@ private fun CreateEventDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSubmit(title, description, dateLabel, timeLabel, location, category, 150L) },
+                onClick = {
+                    onSubmit(title, description, dateLabel, timeLabel, location, category, initial?.capacity ?: 150L)
+                },
                 enabled = title.trim().length >= 3 && description.trim().length >= 5,
                 modifier = Modifier.testTag("submit_event_button")
             ) {
-                Text("Create")
+                Text(if (initial != null) "Save Changes" else "Create")
             }
         },
         dismissButton = {

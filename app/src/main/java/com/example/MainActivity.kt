@@ -80,6 +80,7 @@ import com.example.ui.theme.MasjidUmarTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 enum class MasjidTab(
     val route: String,
@@ -190,11 +191,14 @@ private fun AuthenticatedMasjidShell(
     }
 
     val performSignOut: () -> Unit = {
-        signOutUser(
-            credentialManager = credentialManager,
-            scope = scope,
-            onSignOutComplete = onSignedOut
-        )
+        scope.launch {
+            runCatching { viewModel.prepareForSignOut() }
+            signOutUser(
+                credentialManager = credentialManager,
+                scope = scope,
+                onSignOutComplete = onSignedOut
+            )
+        }
     }
 
     // If user chose Mosque Admin portal and is not yet approved in /admins/{uid}, show waiting / request screen

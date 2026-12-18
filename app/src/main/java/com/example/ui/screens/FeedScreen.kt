@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -94,9 +95,12 @@ import com.example.data.FeedCategory
 import com.example.data.FeedMediaType
 import com.example.data.FeedPost
 import com.example.data.MediaUtils
+import com.example.data.PostReportReason
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ReportFeedPostDialog
 import kotlinx.coroutines.launch
 
 @Composable
@@ -110,6 +114,8 @@ fun FeedScreen(
     var selectedCategory by remember { mutableStateOf<FeedCategory?>(null) }
     var showComposer by remember { mutableStateOf(false) }
     var commentTargetPost by remember { mutableStateOf<FeedPost?>(null) }
+    var reportTargetPost by remember { mutableStateOf<FeedPost?>(null) }
+    var deleteTargetPost by remember { mutableStateOf<FeedPost?>(null) }
     var activeYouTubeId by remember { mutableStateOf<String?>(null) }
     var activeVideoUrl by remember { mutableStateOf<String?>(null) }
 
@@ -283,6 +289,8 @@ fun FeedScreen(
                                 post = post,
                                 viewModel = viewModel,
                                 onCommentClick = { commentTargetPost = post },
+                                onReportClick = { reportTargetPost = post },
+                                onDeleteClick = { deleteTargetPost = post },
                                 onPlayYouTube = { videoId -> activeYouTubeId = videoId },
                                 onPlayVideo = { url -> activeVideoUrl = url },
                                 onShareClick = {
@@ -339,6 +347,29 @@ fun FeedScreen(
             onDismiss = { activeVideoUrl = null }
         )
     }
+
+    reportTargetPost?.let { post ->
+        ReportFeedPostDialog(
+            post = post,
+            onDismiss = { reportTargetPost = null },
+            onSubmit = { reason, details ->
+                viewModel.reportFeedPost(post, reason, details)
+                reportTargetPost = null
+            }
+        )
+    }
+
+    deleteTargetPost?.let { post ->
+        ConfirmDeleteDialog(
+            title = "Delete Post?",
+            message = "This will permanently remove this community post for everyone.",
+            onDismiss = { deleteTargetPost = null },
+            onConfirm = {
+                viewModel.deleteFeedPost(post.id)
+                deleteTargetPost = null
+            }
+        )
+    }
 }
 
 @Composable
@@ -360,6 +391,8 @@ private fun FeedPostCard(
     post: FeedPost,
     viewModel: MasjidViewModel,
     onCommentClick: () -> Unit,
+    onReportClick: () -> Unit,
+    onDeleteClick: () -> Unit,
     onPlayYouTube: (String) -> Unit,
     onPlayVideo: (String) -> Unit,
     onShareClick: () -> Unit
@@ -367,6 +400,7 @@ private fun FeedPostCard(
     val likedByMe by viewModel.observeLikedByMe(post.id).collectAsStateWithLifecycle(initialValue = false)
     val isAdminAuthor = post.authorRole == "ADMIN"
     val canDelete = viewModel.adminAccess || post.authorId == viewModel.currentUserId
+    val canReport = post.authorId != viewModel.currentUserId
     val mediaType = FeedMediaType.safeValueOf(post.mediaType)
     val base64Bitmap = remember(post.imageBase64) {
         if (post.imageBase64.isNotBlank()) MediaUtils.decodeBase64ToBitmap(post.imageBase64) else null
@@ -442,17 +476,32 @@ private fun FeedPostCard(
                         )
                     }
                 }
-                if (canDelete) {
-                    IconButton(
-                        onClick = { viewModel.deleteFeedPost(post.id) },
-                        modifier = Modifier.testTag("delete_post_button_${post.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete post",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (canReport) {
+                        IconButton(
+                            onClick = onReportClick,
+                            modifier = Modifier.testTag("report_post_button_${post.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Flag,
+                                contentDescription = "Report post for admin review",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
+                    }
+                    if (canDelete) {
+                        IconButton(
+                            onClick = onDeleteClick,
+                            modifier = Modifier.testTag("delete_post_button_${post.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete post",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }

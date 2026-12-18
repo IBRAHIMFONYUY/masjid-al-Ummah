@@ -23,6 +23,24 @@ data class QuranSurahSummary(
     val numberOfAyahs: Int
 )
 
+enum class QuranReciter(
+    val displayName: String,
+    val shortName: String,
+    val style: String,
+    val cdnId: String
+) {
+    ALAFASY("Mishary Rashid Alafasy", "Alafasy", "Clear Murattal", "ar.alafasy"),
+    HUSARY("Mahmoud Khalil Al-Husary", "Al-Husary", "Tajweed Learning", "ar.husary"),
+    MINSHAWI("Muhammad Siddiq Al-Minshawi", "Al-Minshawi", "Melodic Murattal", "ar.minshawi"),
+    MAHER("Maher Al Muaiqly", "Al-Muaiqly", "Haram Style", "ar.mahermuaiqly"),
+    AJAMY("Ahmed ibn Ali al-Ajamy", "Al-Ajamy", "Expressive", "ar.ahmedajamy");
+
+    companion object {
+        fun safeValueOf(raw: String?): QuranReciter =
+            entries.firstOrNull { it.cdnId == raw || it.name == raw } ?: ALAFASY
+    }
+}
+
 data class QuranAyah(
     val numberInSurah: Int,
     val globalNumber: Int,
@@ -30,7 +48,10 @@ data class QuranAyah(
     val englishText: String
 ) {
     val audioUrl: String
-        get() = "https://cdn.islamic.network/quran/audio/128/ar.alafasy/$globalNumber.mp3"
+        get() = audioUrlFor(QuranReciter.ALAFASY)
+
+    fun audioUrlFor(reciter: QuranReciter): String =
+        "https://cdn.islamic.network/quran/audio/128/${reciter.cdnId}/$globalNumber.mp3"
 }
 
 data class QuranSurahContent(
@@ -48,7 +69,17 @@ class QuranApiService(private val context: Context) {
 
     companion object {
         private val KEY_SURAH_LIST = stringPreferencesKey("surah_list_json")
+        private val KEY_RECITER = stringPreferencesKey("selected_reciter_id")
         private fun surahKey(number: Int) = stringPreferencesKey("surah_content_$number")
+    }
+
+    suspend fun getSelectedReciter(): QuranReciter = withContext(Dispatchers.IO) {
+        val raw = context.quranCache.data.first()[KEY_RECITER]
+        QuranReciter.safeValueOf(raw)
+    }
+
+    suspend fun setSelectedReciter(reciter: QuranReciter) = withContext(Dispatchers.IO) {
+        context.quranCache.edit { it[KEY_RECITER] = reciter.cdnId }
     }
 
     suspend fun fetchSurahList(): Result<List<QuranSurahSummary>> = withContext(Dispatchers.IO) {

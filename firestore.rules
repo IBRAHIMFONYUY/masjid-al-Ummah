@@ -74,6 +74,7 @@ service cloud.firestore {
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
              data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
              data.pinned is bool &&
+             (!('status' in data) || data.status in ['ACTIVE', 'ARCHIVED']) &&
              data.visibility == 'PUBLIC' &&
              data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
              isValidTimestamp(data.createdAt) &&
@@ -88,6 +89,7 @@ service cloud.firestore {
              data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
              data.category in ['WORSHIP', 'YOUTH', 'FAMILY', 'LEARNING', 'SERVICE'] &&
              data.capacity is int && data.capacity >= 1 && data.capacity <= 5000 &&
+             (!('status' in data) || data.status in ['ACTIVE', 'CLOSED', 'ARCHIVED']) &&
              data.visibility == 'PUBLIC' &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
@@ -102,6 +104,7 @@ service cloud.firestore {
              data.track in ['QURAN', 'TAJWEED', 'ARABIC', 'FIQH', 'SEERAH', 'YOUTH'] &&
              data.level in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS'] &&
              data.totalLessons is int && data.totalLessons >= 1 && data.totalLessons <= 200 &&
+             (!('status' in data) || data.status in ['ACTIVE', 'CLOSED', 'ARCHIVED']) &&
              data.visibility == 'PUBLIC' &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
              isValidTimestamp(data.createdAt) &&
@@ -184,6 +187,8 @@ service cloud.firestore {
              (!('bankNotes' in data) || (data.bankNotes is string && data.bankNotes.size() <= 300)) &&
              (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 600)) &&
              data.nisabAmount is int && data.nisabAmount >= 100 && data.nisabAmount <= 1000000000 &&
+             (!('nisabStandard' in data) || data.nisabStandard in ['GOLD', 'SILVER', 'MANUAL']) &&
+             (!('nisabUpdatedLabel' in data) || (data.nisabUpdatedLabel is string && data.nisabUpdatedLabel.size() <= 60)) &&
              data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
              isValidTimestamp(data.updatedAt);
     }
@@ -214,7 +219,7 @@ service cloud.firestore {
              data.goalCents is int && data.goalCents >= 100 && data.goalCents <= 100000000000 &&
              data.raisedCents is int && data.raisedCents >= 0 && data.raisedCents <= 100000000000 &&
              (!('currency' in data) || data.currency in ['XAF', 'USD']) &&
-             data.status in ['ACTIVE', 'CLOSED'] &&
+             data.status in ['ACTIVE', 'CLOSED', 'ARCHIVED'] &&
              data.deadlineLabel is string && data.deadlineLabel.size() >= 2 && data.deadlineLabel.size() <= 40 &&
              data.visibility == 'PUBLIC' &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
@@ -271,9 +276,26 @@ service cloud.firestore {
              data.explanation is string && data.explanation.size() >= 2 && data.explanation.size() <= 1000 &&
              data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120 &&
              data.difficulty in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] &&
+             (!('status' in data) || data.status in ['ACTIVE', 'ARCHIVED']) &&
              data.visibility == 'PUBLIC' &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
              isValidTimestamp(data.createdAt);
+    }
+
+    function isValidPostReport(data) {
+      return data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128 &&
+             (!('postAuthorName' in data) || (data.postAuthorName is string && data.postAuthorName.size() <= 80)) &&
+             (!('postExcerpt' in data) || (data.postExcerpt is string && data.postExcerpt.size() <= 300)) &&
+             data.reporterId is string && data.reporterId.size() >= 1 && data.reporterId.size() <= 128 &&
+             data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80 &&
+             data.reason in ['INAPPROPRIATE', 'MISINFORMATION', 'SPAM', 'HARASSMENT', 'OFF_TOPIC', 'OTHER'] &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
+             data.status in ['OPEN', 'RESOLVED', 'DISMISSED'] &&
+             (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 300)) &&
+             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isValidAcademyProgress(data) {
@@ -292,6 +314,8 @@ service cloud.firestore {
              data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
              data.surahName is string && data.surahName.size() >= 1 && data.surahName.size() <= 80 &&
              data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             (!('excerpt' in data) || (data.excerpt is string && data.excerpt.size() <= 240)) &&
              data.updatedLabel is string && data.updatedLabel.size() >= 3 && data.updatedLabel.size() <= 40 &&
              isValidTimestamp(data.updatedAt);
     }
@@ -307,6 +331,15 @@ service cloud.firestore {
              (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
              data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
              isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFcmToken(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.token is string && data.token.size() >= 10 && data.token.size() <= 1024 &&
+             data.platform == 'ANDROID' &&
+             data.feedAlertsEnabled is bool &&
+             data.isAdmin is bool &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -465,12 +498,29 @@ service cloud.firestore {
                          isValidQuranBookmark(incoming()) &&
                          incoming().userId == request.auth.uid &&
                          incoming().keys().hasAll(['userId', 'surahNumber', 'surahName', 'ayahNumber', 'updatedLabel', 'updatedAt']) &&
-                         incoming().keys().hasOnly(['userId', 'surahNumber', 'surahName', 'ayahNumber', 'updatedLabel', 'updatedAt']);
+                         incoming().keys().hasOnly(['userId', 'surahNumber', 'surahName', 'ayahNumber', 'note', 'excerpt', 'updatedLabel', 'updatedAt']);
         allow update: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId) &&
                          isValidQuranBookmark(incoming()) &&
                          incoming().userId == existing().userId &&
-                         incoming().diff(existing()).affectedKeys().hasOnly(['surahNumber', 'surahName', 'ayahNumber', 'updatedLabel', 'updatedAt']);
+                         incoming().diff(existing()).affectedKeys().hasOnly(['surahNumber', 'surahName', 'ayahNumber', 'note', 'excerpt', 'updatedLabel', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /fcmTokens/{deviceId} {
+        allow get: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(deviceId) && isOwner(userId) &&
+                         isValidFcmToken(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         (incoming().isAdmin == false || isAdmin()) &&
+                         incoming().keys().hasAll(['userId', 'token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(deviceId) && isOwner(userId) &&
+                         isValidFcmToken(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         (incoming().isAdmin == false || isAdmin()) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -538,12 +588,12 @@ service cloud.firestore {
                        isValidAnnouncement(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'body', 'category', 'authorId', 'authorName', 'pinned', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['title', 'body', 'category', 'authorId', 'authorName', 'pinned', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['title', 'body', 'category', 'authorId', 'authorName', 'pinned', 'status', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']);
       allow update: if isValidId(announcementId) && isAdmin() &&
                        isValidAnnouncement(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'pinned', 'dateLabel', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'pinned', 'status', 'dateLabel', 'updatedAt']);
       allow delete: if isValidId(announcementId) && isAdmin();
     }
 
@@ -554,12 +604,12 @@ service cloud.firestore {
                        isValidEvent(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'status', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
       allow update: if isValidId(eventId) && isAdmin() &&
                        isValidEvent(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'status', 'updatedAt']);
       allow delete: if isValidId(eventId) && isAdmin();
     }
 
@@ -570,12 +620,12 @@ service cloud.firestore {
                        isValidProgram(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'status', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
       allow update: if isValidId(programId) && isAdmin() &&
                        isValidProgram(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'status', 'updatedAt']);
       allow delete: if isValidId(programId) && isAdmin();
     }
 
@@ -632,7 +682,7 @@ service cloud.firestore {
                                isValidPaymentSettings(incoming()) &&
                                incoming().updatedBy == request.auth.uid &&
                                incoming().keys().hasAll(['currencyCode', 'nisabAmount', 'updatedBy', 'updatedAt']) &&
-                               incoming().keys().hasOnly(['currencyCode', 'mtnMomoName', 'mtnMomoNumber', 'mtnUssdCode', 'orangeMoneyName', 'orangeMoneyNumber', 'orangeUssdCode', 'bankName', 'bankAccountName', 'bankAccountNumber', 'bankNotes', 'instructions', 'nisabAmount', 'updatedBy', 'updatedAt']);
+                               incoming().keys().hasOnly(['currencyCode', 'mtnMomoName', 'mtnMomoNumber', 'mtnUssdCode', 'orangeMoneyName', 'orangeMoneyNumber', 'orangeUssdCode', 'bankName', 'bankAccountName', 'bankAccountNumber', 'bankNotes', 'instructions', 'nisabAmount', 'nisabStandard', 'nisabUpdatedLabel', 'updatedBy', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -674,9 +724,28 @@ service cloud.firestore {
                        isValidAcademyQuestion(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'visibility', 'authorId', 'createdAt']) &&
-                       incoming().keys().hasOnly(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'visibility', 'authorId', 'createdAt']);
+                       incoming().keys().hasOnly(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'status', 'visibility', 'authorId', 'createdAt']);
       allow update: if isValidId(questionId) && isAdmin() && isValidAcademyQuestion(incoming());
       allow delete: if isValidId(questionId) && isAdmin();
+    }
+
+    // 8. Community Feed Post Reports (Members report; Admins review & resolve)
+    match /postReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(reportId) && isSignedIn() &&
+                       isValidPostReport(incoming()) &&
+                       incoming().reporterId == request.auth.uid &&
+                       incoming().status == 'OPEN' &&
+                       incoming().keys().hasAll(['postId', 'reporterId', 'reporterName', 'reason', 'status', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['postId', 'postAuthorName', 'postExcerpt', 'reporterId', 'reporterName', 'reason', 'details', 'status', 'dateLabel', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(reportId) && isAdmin() &&
+                       isValidPostReport(incoming()) &&
+                       incoming().reporterId == existing().reporterId &&
+                       incoming().postId == existing().postId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'reviewedBy', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
     }
   }
 }

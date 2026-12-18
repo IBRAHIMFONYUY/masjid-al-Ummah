@@ -87,6 +87,8 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FundDonutChart
 import com.example.ui.components.FundSlice
 import com.example.ui.components.InfoBadge
+import com.example.ui.components.AdminLifecycleMenu
+import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.PaymentSettingsDialog
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.currencyDisplaySymbol
@@ -112,6 +114,9 @@ fun GiveScreen(viewModel: MasjidViewModel) {
     var showZakatCalculator by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var showLaunchCampaignDialog by remember { mutableStateOf(false) }
+    var editingCampaign by remember { mutableStateOf<BaitulMalCampaign?>(null) }
+    var deletingCampaign by remember { mutableStateOf<BaitulMalCampaign?>(null) }
+    var showArchivedCampaigns by remember { mutableStateOf(false) }
     var showPaymentSettingsDialog by remember { mutableStateOf(false) }
 
     val donations = (donationsState as? UiState.Success)?.data ?: emptyList()
@@ -310,7 +315,21 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                     )
                 }
                 is UiState.Success -> {
-                    if (state.data.isEmpty()) {
+                    val archivedCount = state.data.count { it.status == "ARCHIVED" }
+                    val visibleCampaigns = state.data.filter {
+                        it.status != "ARCHIVED" || (viewModel.adminAccess && showArchivedCampaigns)
+                    }
+                    if (viewModel.adminAccess && archivedCount > 0) {
+                        item {
+                            FilterChip(
+                                selected = showArchivedCampaigns,
+                                onClick = { showArchivedCampaigns = !showArchivedCampaigns },
+                                label = { Text(if (showArchivedCampaigns) "Hide archived ($archivedCount)" else "Show archived ($archivedCount)") },
+                                modifier = Modifier.testTag("toggle_archived_campaigns_chip")
+                            )
+                        }
+                    }
+                    if (visibleCampaigns.isEmpty()) {
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Campaign,
@@ -331,17 +350,28 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             )
                         }
                     } else {
-                        items(state.data, key = { it.id }) { campaign ->
+                        items(visibleCampaigns, key = { it.id }) { campaign ->
                             BaitulMalCampaignCard(
                                 campaign = campaign,
                                 fallbackCurrency = currency,
+                                isAdmin = viewModel.adminAccess,
                                 onContribute = {
                                     prefillFund = FundType.safeValueOf(campaign.fundType)
                                     prefillAmount = ""
                                     selectedCampaignId = campaign.id
                                     selectedCampaignTitle = campaign.title
                                     showDonateDialog = true
-                                }
+                                },
+                                onEdit = { editingCampaign = campaign },
+                                onToggleClose = {
+                                    val next = if (campaign.status == "CLOSED") "ACTIVE" else "CLOSED"
+                                    viewModel.setCampaignStatus(campaign.id, next)
+                                },
+                                onToggleArchive = {
+                                    val next = if (campaign.status == "ARCHIVED") "ACTIVE" else "ARCHIVED"
+                                    viewModel.setCampaignStatus(campaign.id, next)
+                                },
+                                onDelete = { deletingCampaign = campaign }
                             )
                         }
                     }
@@ -470,13 +500,36 @@ fun GiveScreen(viewModel: MasjidViewModel) {
         )
     }
 
-    if (showLaunchCampaignDialog) {
+    if (showLaunchCampaignDialog || editingCampaign != null) {
+        val editing = editingCampaign
         LaunchCampaignDialog(
+            initial = editing,
             currencyCode = currency,
-            onDismiss = { showLaunchCampaignDialog = false },
-            onSubmit = { title, desc, fund, goal, deadline ->
-                viewModel.launchCampaign(title, desc, fund, goal, currency, deadline)
+            onDismiss = {
                 showLaunchCampaignDialog = false
+                editingCampaign = null
+            },
+            onSubmit = { title, desc, fund, goal, deadline ->
+                if (editing != null) {
+                    viewModel.updateCampaign(editing.id, title, desc, goal, editing.currency.ifBlank { currency }, deadline)
+                } else {
+                    viewModel.launchCampaign(title, desc, fund, goal, currency, deadline)
+                }
+                showLaunchCampaignDialog = false
+                editingCampaign = null
+            }
+        )
+    }
+
+    deletingCampaign?.let { target ->
+        ConfirmDeleteDialog(
+            title = "Delete Campaign",
+            message = "Permanently remove \"${target.title}\"? Existing verified donations stay in the ledger.",
+            confirmLabel = "Delete",
+            onDismiss = { deletingCampaign = null },
+            onConfirm = {
+                viewModel.deleteCampaign(target.id)
+                deletingCampaign = null
             }
         )
     }
@@ -733,19 +786,26 @@ private fun PaymentAccountTile(
 private fun BaitulMalCampaignCard(
     campaign: BaitulMalCampaign,
     fallbackCurrency: String,
-    onContribute: () -> Unit
+    isAdmin: Boolean,
+    onContribute: () -> Unit,
+    onEdit: () -> Unit,
+    onToggleClose: () -> Unit,
+    onToggleArchive: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val displayCurrency = campaign.currency.ifBlank { fallbackCurrency }
     val goal = campaign.goalCents.coerceAtLeast(100L)
     val progress = (campaign.raisedCents.toFloat() / goal.toFloat()).coerceIn(0f, 1f)
     val pct = (progress * 100).toInt()
     val fund = FundType.safeValueOf(campaign.fundType)
+    val isArchived = campaign.status == "ARCHIVED"
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.elevatedCardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+            containerColor = if (isArchived) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+            else MaterialTheme.colorScheme.surfaceContainerLowest
         )
     ) {
         Column(
@@ -757,16 +817,38 @@ private fun BaitulMalCampaignCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoBadge(
-                    label = fund.label,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                )
-                Text(
-                    text = "Due ${campaign.deadlineLabel}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    InfoBadge(
+                        label = fund.label,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    if (campaign.status != "ACTIVE") {
+                        InfoBadge(
+                            label = if (isArchived) "Archived" else "Closed",
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "Due ${campaign.deadlineLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isAdmin) {
+                        AdminLifecycleMenu(
+                            tagPrefix = "camp_${campaign.id}",
+                            status = campaign.status,
+                            supportsCloseToggle = true,
+                            onEdit = onEdit,
+                            onToggleClose = onToggleClose,
+                            onToggleArchive = onToggleArchive,
+                            onDelete = onDelete
+                        )
+                    }
+                }
             }
             Text(
                 text = campaign.title,
@@ -812,7 +894,13 @@ private fun BaitulMalCampaignCard(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.testTag("contribute_campaign_${campaign.id}")
                 ) {
-                    Text(if (campaign.status == "ACTIVE") "Contribute" else "Closed")
+                    Text(
+                        when (campaign.status) {
+                            "ACTIVE" -> "Contribute"
+                            "ARCHIVED" -> "Archived"
+                            else -> "Closed"
+                        }
+                    )
                 }
             }
         }
@@ -1335,16 +1423,25 @@ private fun SubmitDonationReceiptDialog(
 
 @Composable
 private fun LaunchCampaignDialog(
+    initial: BaitulMalCampaign? = null,
     currencyCode: String,
     onDismiss: () -> Unit,
     onSubmit: (String, String, FundType, Double, String) -> Unit
 ) {
-    val sym = currencyDisplaySymbol(currencyCode)
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-    var fundType by remember { mutableStateOf(FundType.ZAKAT_AL_MAL) }
-    var goalText by remember { mutableStateOf(if (currencyCode == "XAF") "1000000" else "5000") }
-    var deadline by remember { mutableStateOf("End of Month") }
+    val activeCurrency = initial?.currency?.ifBlank { currencyCode } ?: currencyCode
+    val sym = currencyDisplaySymbol(activeCurrency)
+    var title by remember(initial?.id) { mutableStateOf(initial?.title ?: "") }
+    var description by remember(initial?.id) { mutableStateOf(initial?.description ?: "") }
+    var fundType by remember(initial?.id) {
+        mutableStateOf(FundType.safeValueOf(initial?.fundType))
+    }
+    var goalText by remember(initial?.id) {
+        mutableStateOf(
+            if (initial != null) (initial.goalCents / 100L).toString()
+            else if (activeCurrency == "XAF") "1000000" else "5000"
+        )
+    }
+    var deadline by remember(initial?.id) { mutableStateOf(initial?.deadlineLabel ?: "End of Month") }
 
     val campaignFunds = listOf(
         FundType.ZAKAT_AL_MAL,
@@ -1357,7 +1454,12 @@ private fun LaunchCampaignDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Launch Baitul Mal Campaign", style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                if (initial != null) "Edit Baitul Mal Campaign" else "Launch Baitul Mal Campaign",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -1391,12 +1493,14 @@ private fun LaunchCampaignDialog(
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    campaignFunds.forEach { fund ->
-                        FilterChip(selected = fundType == fund, onClick = { fundType = fund }, label = { Text(fund.label) })
+                if (initial == null) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        campaignFunds.forEach { fund ->
+                            FilterChip(selected = fundType == fund, onClick = { fundType = fund }, label = { Text(fund.label) })
+                        }
                     }
                 }
             }
@@ -1407,7 +1511,7 @@ private fun LaunchCampaignDialog(
                 onClick = { onSubmit(title, description, fundType, goal, deadline) },
                 enabled = title.trim().length >= 3 && description.trim().length >= 5 && goal >= 1.0,
                 modifier = Modifier.testTag("submit_campaign_button")
-            ) { Text("Launch") }
+            ) { Text(if (initial != null) "Save Changes" else "Launch") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

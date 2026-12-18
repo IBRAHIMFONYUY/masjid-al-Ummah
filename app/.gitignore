@@ -1,1 +1,162 @@
-/build
+
+###############################################################################
+# MASJID UMAR - ANDROID / KOTLIN / FIREBASE
+###############################################################################
+
+# Gradle
+.gradle/
+build/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+.gradle-cache/
+gradle-app.setting
+!**/src/**/build/
+
+# Gradle build output
+local.properties
+
+# Android Studio / IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
+out/
+captures/
+.navigation/
+.shelf/
+workspace.xml
+tasks.xml
+usage.statistics.xml
+dictionaries/
+shelf/
+
+# Android build artifacts
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+output-metadata.json
+
+# Kotlin
+.kotlin/
+*.kotlin_module
+
+# Native build artifacts
+.externalNativeBuild/
+.cxx/
+*.so
+*.o
+*.a
+
+# Android signing / Keystore
+*.jks
+*.keystore
+keystore.properties
+signing.properties
+
+# Firebase
+google-services.json
+GoogleService-Info.plist
+firebase-debug.log
+firestore-debug.log
+database-debug.log
+ui-debug.log
+firebase-debug.*.log
+
+# Firebase Functions (if used)
+functions/node_modules/
+functions/lib/
+functions/.env
+functions/.env.*
+!functions/.env.example
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.example.*
+*.pem
+*.p12
+*.pfx
+*.key
+secrets/
+credentials/
+service-account*.json
+*-service-account.json
+*firebase-adminsdk*.json
+
+# Google Cloud credentials
+application_default_credentials.json
+gcloud-credentials.json
+
+# Local configuration
+local.properties
+*.local.properties
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Test reports
+**/reports/
+test-results/
+*.exec
+*.hprof
+
+# Android profiling
+*.trace
+*.prof
+*.hprof
+
+# Fastlane
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots/
+fastlane/test_output/
+fastlane/readme.md
+
+# Kotlin Multiplatform (if applicable)
+iosApp/Pods/
+Pods/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# Node.js (if applicable)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# IDE and editor
+.vscode/
+*.code-workspace
+
+# OS generated files
+.fseventsd
+.Trashes
+.AppleDouble
+.LSOverride
+
+# Backup files
+*.bak
+*.old
+*.orig
+*.backup
+
+###############################################################################
+# END
+###############################################################################

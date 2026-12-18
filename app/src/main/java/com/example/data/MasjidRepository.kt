@@ -337,6 +337,183 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun updateCampaign(
+        campaignId: String,
+        title: String,
+        description: String,
+        goalAmount: Double,
+        currency: String,
+        deadlineLabel: String
+    ): Result<Unit> {
+        val path = "campaigns/$campaignId"
+        return try {
+            requireUserId()
+            val goalCents = (goalAmount * 100.0).toLong()
+            require(title.trim().length in 3..120) { "Campaign title must be 3–120 characters." }
+            require(description.trim().length in 5..1000) { "Description must be 5–1000 characters." }
+            require(goalCents in 100L..100000000000L) { "Please enter a valid goal amount." }
+            val safeCurrency = if (currency.equals("USD", ignoreCase = true)) "USD" else "XAF"
+            db.collection("campaigns").document(campaignId).update(
+                mapOf(
+                    "title" to title.trim(),
+                    "description" to description.trim(),
+                    "goalCents" to goalCents,
+                    "currency" to safeCurrency,
+                    "deadlineLabel" to deadlineLabel.trim().take(40).ifEmpty { "Ongoing" },
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setCampaignStatus(campaignId: String, status: String): Result<Unit> {
+        val path = "campaigns/$campaignId"
+        return try {
+            requireUserId()
+            val safeStatus = when (status) {
+                "CLOSED", "ARCHIVED" -> status
+                else -> "ACTIVE"
+            }
+            db.collection("campaigns").document(campaignId).update(
+                mapOf(
+                    "status" to safeStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCampaign(campaignId: String): Result<Unit> {
+        val path = "campaigns/$campaignId"
+        return try {
+            requireUserId()
+            db.collection("campaigns").document(campaignId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Community Post Reporting & Moderation ---
+
+    suspend fun reportFeedPost(
+        post: FeedPost,
+        reporterName: String,
+        reason: PostReportReason,
+        details: String
+    ): Result<Unit> {
+        var path = "postReports"
+        return try {
+            val uid = requireUserId()
+            val reportId = "${post.id}_${uid}".take(120)
+            val docRef = db.collection("postReports").document(reportId)
+            path = docRef.path
+            val excerpt = listOf(post.title, post.content)
+                .filter { it.isNotBlank() }
+                .joinToString(" — ")
+                .take(280)
+            docRef.set(
+                mapOf(
+                    "postId" to post.id,
+                    "postAuthorName" to post.authorName.trim().take(80),
+                    "postExcerpt" to excerpt,
+                    "reporterId" to uid,
+                    "reporterName" to reporterName.trim().take(80).ifEmpty { "Community Member" },
+                    "reason" to reason.name,
+                    "details" to details.trim().take(500),
+                    "status" to "OPEN",
+                    "dateLabel" to todayLabel(),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observePostReportsForAdmin(): Flow<List<PostReport>> = flow {
+        val uid = requireUserId()
+        if (!isCurrentUserAdmin()) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            db.collection("postReports")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PostReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(
+                            compareBy<PostReport> {
+                                when (it.status) {
+                                    "OPEN" -> 0
+                                    "RESOLVED" -> 1
+                                    else -> 2
+                                }
+                            }.thenByDescending { it.createdAt?.seconds ?: 0L }
+                        )
+                }
+                .logAndRethrow(uid, OperationType.LIST, "postReports")
+        )
+    }
+
+    suspend fun resolvePostReport(
+        report: PostReport,
+        newStatus: String,
+        resolutionNote: String,
+        removePost: Boolean
+    ): Result<Unit> {
+        val path = "postReports/${report.id}"
+        return try {
+            val uid = requireUserId()
+            val safeStatus = when (newStatus) {
+                "RESOLVED", "DISMISSED" -> newStatus
+                else -> "OPEN"
+            }
+            val reportRef = db.collection("postReports").document(report.id)
+            val updates = mapOf(
+                "status" to safeStatus,
+                "resolutionNote" to resolutionNote.trim().take(300),
+                "reviewedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (removePost && report.postId.isNotBlank()) {
+                val postRef = db.collection("feedPosts").document(report.postId)
+                db.runBatch { batch ->
+                    batch.delete(postRef)
+                    batch.update(reportRef, updates)
+                }.await()
+            } else {
+                reportRef.update(updates).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     // --- Payment Settings (Admin-configured Accounts & USSD Instructions) ---
 
     fun observePaymentSettings(): Flow<PaymentSettings> = flow {
@@ -376,6 +553,11 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                 "bankNotes" to settings.bankNotes.trim().take(300).ifEmpty { null },
                 "instructions" to settings.instructions.trim().take(600).ifEmpty { null },
                 "nisabAmount" to safeNisab,
+                "nisabStandard" to when (settings.nisabStandard) {
+                    "GOLD", "SILVER" -> settings.nisabStandard
+                    else -> "MANUAL"
+                },
+                "nisabUpdatedLabel" to settings.nisabUpdatedLabel.trim().take(60).ifEmpty { todayLabel() },
                 "updatedBy" to uid,
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
@@ -729,6 +911,91 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun updateAnnouncement(
+        announcementId: String,
+        title: String,
+        body: String,
+        category: AnnouncementCategory,
+        pinned: Boolean
+    ): Result<Unit> {
+        val path = "announcements/$announcementId"
+        return try {
+            requireUserId()
+            val cleanTitle = title.trim()
+            val cleanBody = body.trim()
+            require(cleanTitle.length in 3..120) { "Title must be 3–120 characters." }
+            require(cleanBody.length in 5..1500) { "Message must be 5–1500 characters." }
+            db.collection("announcements").document(announcementId).update(
+                mapOf(
+                    "title" to cleanTitle,
+                    "body" to cleanBody,
+                    "category" to category.name,
+                    "pinned" to pinned,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAnnouncementPinned(announcementId: String, pinned: Boolean): Result<Unit> {
+        val path = "announcements/$announcementId"
+        return try {
+            requireUserId()
+            db.collection("announcements").document(announcementId).update(
+                mapOf(
+                    "pinned" to pinned,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAnnouncementStatus(announcementId: String, status: String): Result<Unit> {
+        val path = "announcements/$announcementId"
+        return try {
+            requireUserId()
+            val safeStatus = if (status == "ARCHIVED") "ARCHIVED" else "ACTIVE"
+            db.collection("announcements").document(announcementId).update(
+                mapOf(
+                    "status" to safeStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAnnouncement(announcementId: String): Result<Unit> {
+        val path = "announcements/$announcementId"
+        return try {
+            requireUserId()
+            db.collection("announcements").document(announcementId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun createEvent(
         title: String,
         description: String,
@@ -767,6 +1034,80 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateEvent(
+        eventId: String,
+        title: String,
+        description: String,
+        dateLabel: String,
+        timeLabel: String,
+        location: String,
+        category: EventCategory,
+        capacity: Long
+    ): Result<Unit> {
+        val path = "events/$eventId"
+        return try {
+            requireUserId()
+            require(title.trim().length in 3..120) { "Title must be 3–120 characters." }
+            require(description.trim().length in 5..1200) { "Description must be 5–1200 characters." }
+            require(capacity in 1..5000) { "Capacity must be 1–5000." }
+            db.collection("events").document(eventId).update(
+                mapOf(
+                    "title" to title.trim(),
+                    "description" to description.trim(),
+                    "dateLabel" to dateLabel.trim().take(40).ifEmpty { todayLabel() },
+                    "timeLabel" to timeLabel.trim().take(40).ifEmpty { "After Maghrib" },
+                    "location" to location.trim().take(120).ifEmpty { "Main Prayer Hall" },
+                    "category" to category.name,
+                    "capacity" to capacity,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setEventStatus(eventId: String, status: String): Result<Unit> {
+        val path = "events/$eventId"
+        return try {
+            requireUserId()
+            val safeStatus = when (status) {
+                "CLOSED", "ARCHIVED" -> status
+                else -> "ACTIVE"
+            }
+            db.collection("events").document(eventId).update(
+                mapOf(
+                    "status" to safeStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteEvent(eventId: String): Result<Unit> {
+        val path = "events/$eventId"
+        return try {
+            requireUserId()
+            db.collection("events").document(eventId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -810,6 +1151,81 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateProgram(
+        programId: String,
+        title: String,
+        instructor: String,
+        summary: String,
+        schedule: String,
+        track: LearningTrack,
+        level: LearningLevel,
+        totalLessons: Long
+    ): Result<Unit> {
+        val path = "programs/$programId"
+        return try {
+            requireUserId()
+            require(title.trim().length in 3..120) { "Title must be 3–120 characters." }
+            require(instructor.trim().length in 2..80) { "Instructor name is required." }
+            require(summary.trim().length in 5..1000) { "Summary must be 5–1000 characters." }
+            require(totalLessons in 1..200) { "Lessons must be between 1 and 200." }
+            db.collection("programs").document(programId).update(
+                mapOf(
+                    "title" to title.trim(),
+                    "instructor" to instructor.trim(),
+                    "summary" to summary.trim(),
+                    "schedule" to schedule.trim().take(100).ifEmpty { "Saturdays · 10:00 AM" },
+                    "track" to track.name,
+                    "level" to level.name,
+                    "totalLessons" to totalLessons,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setProgramStatus(programId: String, status: String): Result<Unit> {
+        val path = "programs/$programId"
+        return try {
+            requireUserId()
+            val safeStatus = when (status) {
+                "CLOSED", "ARCHIVED" -> status
+                else -> "ACTIVE"
+            }
+            db.collection("programs").document(programId).update(
+                mapOf(
+                    "status" to safeStatus,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteProgram(programId: String): Result<Unit> {
+        val path = "programs/$programId"
+        return try {
+            requireUserId()
+            db.collection("programs").document(programId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -1245,6 +1661,74 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun updateAcademyQuestion(
+        questionId: String,
+        topic: AcademyTopic,
+        questionType: String,
+        prompt: String,
+        options: List<String>,
+        correctIndex: Int,
+        explanation: String,
+        reference: String
+    ): Result<Unit> {
+        val path = "academyQuestions/$questionId"
+        return try {
+            requireUserId()
+            require(prompt.trim().length in 8..1000) { "Question prompt must be 8–1000 characters." }
+            val cleanOptions = options.map { it.trim() }.filter { it.isNotEmpty() }
+            require(cleanOptions.size in 2..4) { "Provide 2 to 4 answer options." }
+            require(correctIndex in cleanOptions.indices) { "Select a valid correct answer." }
+            db.collection("academyQuestions").document(questionId).update(
+                mapOf(
+                    "topic" to topic.name,
+                    "questionType" to if (questionType == "SCENARIO") "SCENARIO" else "MCQ",
+                    "prompt" to prompt.trim(),
+                    "options" to cleanOptions,
+                    "correctIndex" to correctIndex.toLong(),
+                    "explanation" to explanation.trim().take(1000).ifEmpty { "Verified by Masjidul Umar Academy." },
+                    "reference" to reference.trim().take(120).ifEmpty { "Islamic Studies" }
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setAcademyQuestionStatus(questionId: String, status: String): Result<Unit> {
+        val path = "academyQuestions/$questionId"
+        return try {
+            requireUserId()
+            val safeStatus = if (status == "ARCHIVED") "ARCHIVED" else "ACTIVE"
+            db.collection("academyQuestions").document(questionId).update(
+                mapOf("status" to safeStatus)
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteAcademyQuestion(questionId: String): Result<Unit> {
+        val path = "academyQuestions/$questionId"
+        return try {
+            requireUserId()
+            db.collection("academyQuestions").document(questionId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     fun observeMyAcademyProgress(): Flow<List<AcademyProgress>> = flow {
         val uid = requireUserId()
         emitAll(
@@ -1311,19 +1795,81 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         )
     }
 
-    suspend fun saveQuranBookmark(surahNumber: Int, surahName: String, ayahNumber: Int): Result<Unit> {
+    fun observeAllQuranBookmarks(): Flow<List<QuranBookmark>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("users").document(uid).collection("quranBookmarks")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(QuranBookmark::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.updatedAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "users/$uid/quranBookmarks")
+        )
+    }
+
+    suspend fun saveQuranBookmark(surahNumber: Int, surahName: String, ayahNumber: Int): Result<Unit> =
+        saveAyahBookmark(surahNumber, surahName, ayahNumber, note = "", excerpt = "")
+
+    suspend fun saveAyahBookmark(
+        surahNumber: Int,
+        surahName: String,
+        ayahNumber: Int,
+        note: String,
+        excerpt: String
+    ): Result<Unit> {
+        var path = "users/quranBookmarks"
+        return try {
+            val uid = requireUserId()
+            val safeSurah = surahNumber.toLong().coerceIn(1L, 114L)
+            val safeAyah = ayahNumber.toLong().coerceIn(1L, 286L)
+            val safeName = surahName.trim().take(80).ifEmpty { "Surah $safeSurah" }
+            val safeNote = note.trim().take(300)
+            val safeExcerpt = excerpt.trim().take(240)
+            val col = db.collection("users").document(uid).collection("quranBookmarks")
+            val bookmarkDoc = col.document("s${safeSurah}_a${safeAyah}")
+            val currentDoc = col.document("current")
+            path = bookmarkDoc.path
+
+            val payload = mapOf(
+                "userId" to uid,
+                "surahNumber" to safeSurah,
+                "surahName" to safeName,
+                "ayahNumber" to safeAyah,
+                "note" to safeNote,
+                "excerpt" to safeExcerpt,
+                "updatedLabel" to todayLabel(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.runBatch { batch ->
+                batch.set(bookmarkDoc, payload)
+                batch.set(currentDoc, payload)
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateLastReadBookmark(surahNumber: Int, surahName: String, ayahNumber: Int): Result<Unit> {
         var path = "users/quranBookmarks/current"
         return try {
             val uid = requireUserId()
-            val docRef = db.collection("users").document(uid)
+            val safeSurah = surahNumber.toLong().coerceIn(1L, 114L)
+            val safeAyah = ayahNumber.toLong().coerceIn(1L, 286L)
+            val safeName = surahName.trim().take(80).ifEmpty { "Surah $safeSurah" }
+            val currentDoc = db.collection("users").document(uid)
                 .collection("quranBookmarks").document("current")
-            path = docRef.path
-            docRef.set(
+            path = currentDoc.path
+            currentDoc.set(
                 mapOf(
                     "userId" to uid,
-                    "surahNumber" to surahNumber.toLong().coerceIn(1L, 114L),
-                    "surahName" to surahName.trim().take(80).ifEmpty { "Surah $surahNumber" },
-                    "ayahNumber" to ayahNumber.toLong().coerceAtLeast(1L),
+                    "surahNumber" to safeSurah,
+                    "surahName" to safeName,
+                    "ayahNumber" to safeAyah,
                     "updatedLabel" to todayLabel(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -1333,6 +1879,23 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeQuranBookmark(bookmarkId: String): Result<Unit> {
+        var path = "users/quranBookmarks/$bookmarkId"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid)
+                .collection("quranBookmarks").document(bookmarkId)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -1582,6 +2145,59 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- FCM Push Token Registry ---
+
+    suspend fun upsertFcmToken(
+        deviceId: String,
+        token: String,
+        feedAlertsEnabled: Boolean,
+        isAdmin: Boolean
+    ): Result<Unit> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("Please sign in to enable push alerts."))
+        val safeDeviceId = deviceId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+        val path = "users/$uid/fcmTokens/$safeDeviceId"
+        return try {
+            val effectiveAdminFlag = isAdmin && isCurrentUserAdmin()
+            db.collection("users").document(uid)
+                .collection("fcmTokens").document(safeDeviceId)
+                .set(
+                    mapOf(
+                        "userId" to uid,
+                        "token" to token.take(1024),
+                        "platform" to "ANDROID",
+                        "feedAlertsEnabled" to feedAlertsEnabled,
+                        "isAdmin" to effectiveAdminFlag,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFcmToken(deviceId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.success(Unit)
+        val safeDeviceId = deviceId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120)
+        val path = "users/$uid/fcmTokens/$safeDeviceId"
+        return try {
+            db.collection("users").document(uid)
+                .collection("fcmTokens").document(safeDeviceId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }

@@ -23,6 +23,8 @@ object NotificationHelper {
 
     const val EXTRA_PRAYER_NAME = "extra_prayer_name"
     const val EXTRA_PRAYER_TIME = "extra_prayer_time"
+    const val EXTRA_PRAYER_24H = "extra_prayer_24h"
+    const val EXTRA_PRAYER_INDEX = "extra_prayer_index"
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -105,40 +107,65 @@ object NotificationHelper {
 
     fun schedulePrayerAlerts(context: Context, prayers: List<PrayerScheduleItem>) {
         ensureChannels(context)
+        prayers.forEachIndexed { index, prayer ->
+            scheduleSinglePrayerAlert(
+                context = context,
+                index = index,
+                prayerName = prayer.name,
+                prayerTime = prayer.adhanTime,
+                adhan24h = prayer.adhan24h,
+                forceTomorrow = false
+            )
+        }
+    }
+
+    fun scheduleSinglePrayerAlert(
+        context: Context,
+        index: Int,
+        prayerName: String,
+        prayerTime: String,
+        adhan24h: String,
+        forceTomorrow: Boolean = false
+    ) {
+        val parsed = parse24Hour(adhan24h) ?: return
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val now = Calendar.getInstance()
 
-        prayers.forEachIndexed { index, prayer ->
-            val parsed = parse24Hour(prayer.adhan24h) ?: return@forEachIndexed
-            val triggerCal = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, parsed.first)
-                set(Calendar.MINUTE, parsed.second)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-                if (before(now)) {
+        val triggerCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, parsed.first)
+            set(Calendar.MINUTE, parsed.second)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            if (forceTomorrow) {
+                add(Calendar.DAY_OF_YEAR, 1)
+                while (!after(now)) {
                     add(Calendar.DAY_OF_YEAR, 1)
                 }
+            } else if (!after(now)) {
+                add(Calendar.DAY_OF_YEAR, 1)
             }
+        }
 
-            val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
-                putExtra(EXTRA_PRAYER_NAME, prayer.name)
-                putExtra(EXTRA_PRAYER_TIME, prayer.adhanTime)
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                4000 + index,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_PRAYER_NAME, prayerName)
+            putExtra(EXTRA_PRAYER_TIME, prayerTime)
+            putExtra(EXTRA_PRAYER_24H, adhan24h)
+            putExtra(EXTRA_PRAYER_INDEX, index)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            4000 + index,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        runCatching {
+            alarmManager.cancel(pendingIntent)
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerCal.timeInMillis,
+                pendingIntent
             )
-
-            runCatching {
-                alarmManager.cancel(pendingIntent)
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    triggerCal.timeInMillis,
-                    pendingIntent
-                )
-            }
         }
     }
 

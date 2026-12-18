@@ -255,6 +255,8 @@ data class PaymentSettings(
     val bankNotes: String = "",
     val instructions: String = "Send your contribution using one of the official accounts below, then copy and paste the SMS/USSD confirmation message so leadership can verify it.",
     val nisabAmount: Long = 3500000L,
+    val nisabStandard: String = "MANUAL",
+    val nisabUpdatedLabel: String = "",
     val updatedBy: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -290,6 +292,7 @@ data class Announcement(
     val authorId: String = "",
     val authorName: String = "",
     val pinned: Boolean = false,
+    val status: String = "ACTIVE",
     val visibility: String = "PUBLIC",
     val dateLabel: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -307,6 +310,7 @@ data class MosqueEvent(
     val location: String = "",
     val category: String = "WORSHIP",
     val capacity: Long = 100L,
+    val status: String = "ACTIVE",
     val visibility: String = "PUBLIC",
     val authorId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -324,6 +328,7 @@ data class LearningProgram(
     val track: String = "QURAN",
     val level: String = "ALL_LEVELS",
     val totalLessons: Long = 12L,
+    val status: String = "ACTIVE",
     val visibility: String = "PUBLIC",
     val authorId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -484,9 +489,43 @@ data class AcademyQuestion(
     val explanation: String = "",
     val reference: String = "",
     val difficulty: String = "BEGINNER",
+    val status: String = "ACTIVE",
     val visibility: String = "PUBLIC",
     val authorId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+enum class PostReportReason(val label: String) {
+    INAPPROPRIATE("Inappropriate content"),
+    MISINFORMATION("Incorrect Islamic info"),
+    SPAM("Spam or promotion"),
+    HARASSMENT("Disrespect / harassment"),
+    OFF_TOPIC("Off-topic"),
+    OTHER("Other concern");
+
+    companion object {
+        fun safeValueOf(raw: String?): PostReportReason =
+            entries.firstOrNull { it.name == raw } ?: OTHER
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PostReport(
+    @DocumentId val id: String = "",
+    val postId: String = "",
+    val postAuthorName: String = "",
+    val postExcerpt: String = "",
+    val reporterId: String = "",
+    val reporterName: String = "",
+    val reason: String = "INAPPROPRIATE",
+    val details: String = "",
+    val status: String = "OPEN",
+    val resolutionNote: String = "",
+    val reviewedBy: String = "",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
 @Keep
@@ -511,6 +550,8 @@ data class QuranBookmark(
     val surahNumber: Long = 1L,
     val surahName: String = "Al-Faatiha",
     val ayahNumber: Long = 1L,
+    val note: String = "",
+    val excerpt: String = "",
     val updatedLabel: String = "",
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
