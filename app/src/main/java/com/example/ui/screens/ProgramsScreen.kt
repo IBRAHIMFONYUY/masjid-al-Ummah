@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -212,6 +213,10 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
             listState.animateScrollToItem(QURAN_READER_AYAH_START_INDEX + idx)
         }
         viewModel.consumePendingScrollAyah()
+    }
+
+    BackHandler(enabled = selectedSection == 0 && currentSurahState != null) {
+        viewModel.closeSurahReader()
     }
 
     val bottomPadding = if (selectedSection == 0 && audioController.uiState.isActive) 232.dp else 104.dp

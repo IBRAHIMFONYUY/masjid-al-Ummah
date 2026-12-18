@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
@@ -95,8 +98,10 @@ import com.example.data.MosqueEvent
 import com.example.data.MosqueInfoData
 import com.example.data.NextPrayerCountdown
 import com.example.data.NotificationHelper
+import com.example.data.QiblaCalculator
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
+import kotlin.math.roundToInt
 import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
@@ -129,6 +134,7 @@ fun HomeScreen(
     var showArchivedEvents by remember { mutableStateOf(false) }
 
     var showLocationDialog by remember { mutableStateOf(false) }
+    var showQiblaSheet by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -171,6 +177,7 @@ fun HomeScreen(
                     prayerData = livePrayerData,
                     nextPrayer = nextPrayer,
                     alertsEnabled = prayerAlertsEnabled,
+                    onOpenQibla = { showQiblaSheet = true },
                     onEditLocation = { showLocationDialog = true },
                     onToggleAlerts = {
                         if (prayerAlertsEnabled) {
@@ -621,6 +628,14 @@ fun HomeScreen(
         )
     }
 
+    if (showQiblaSheet) {
+        QiblaCompassSheet(
+            prayerData = livePrayerData,
+            onEditLocation = { showLocationDialog = true },
+            onDismiss = { showQiblaSheet = false }
+        )
+    }
+
     if (showLocationDialog) {
         EditPrayerLocationDialog(
             initialCity = livePrayerData.city,
@@ -790,10 +805,18 @@ private fun PrayerScheduleCard(
     prayerData: LivePrayerData,
     nextPrayer: NextPrayerCountdown?,
     alertsEnabled: Boolean,
+    onOpenQibla: () -> Unit,
     onEditLocation: () -> Unit,
     onToggleAlerts: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val qiblaBearing = remember(prayerData.latitude, prayerData.longitude) {
+        QiblaCalculator.calculateQiblaBearing(prayerData.latitude, prayerData.longitude)
+    }
+    val qiblaCardinal = remember(qiblaBearing) {
+        QiblaCalculator.cardinalDirection(qiblaBearing)
+    }
+
     ElevatedCard(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
@@ -831,6 +854,16 @@ private fun PrayerScheduleCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = onOpenQibla,
+                        modifier = Modifier.testTag("open_qibla_compass_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Explore,
+                            contentDescription = "Open Qibla compass",
+                            tint = Color.White
+                        )
+                    }
                     IconButton(
                         onClick = onEditLocation,
                         modifier = Modifier.testTag("edit_prayer_location_button")
@@ -937,6 +970,46 @@ private fun PrayerScheduleCard(
                             }
                         }
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                onClick = onOpenQibla,
+                shape = MaterialTheme.shapes.medium,
+                color = Color(0x22FFFFFF),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("open_qibla_compass_strip")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Explore,
+                            contentDescription = null,
+                            tint = Color(0xFFFFE082),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Qibla Compass · ${qiblaBearing.roundToInt()}° $qiblaCardinal",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = "Open →",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.9f)
+                    )
                 }
             }
         }

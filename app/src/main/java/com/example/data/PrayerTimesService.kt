@@ -26,7 +26,9 @@ data class LivePrayerData(
     val gregorianDate: String,
     val prayers: List<PrayerScheduleItem>,
     val isLiveFromApi: Boolean,
-    val updatedLabel: String
+    val updatedLabel: String,
+    val latitude: Double = PrayerTimesService.DEFAULT_LATITUDE,
+    val longitude: Double = PrayerTimesService.DEFAULT_LONGITUDE
 )
 
 data class NextPrayerCountdown(
@@ -52,6 +54,8 @@ class PrayerTimesService(private val context: Context) {
 
         const val DEFAULT_CITY = "Yaounde"
         const val DEFAULT_COUNTRY = "Cameroon"
+        const val DEFAULT_LATITUDE = 3.8480
+        const val DEFAULT_LONGITUDE = 11.5021
     }
 
     suspend fun getSavedLocation(): Pair<String, String> {
@@ -165,6 +169,9 @@ class PrayerTimesService(private val context: Context) {
         val data = root.getJSONObject("data")
         val timings = data.getJSONObject("timings")
         val date = data.getJSONObject("date")
+        val meta = data.optJSONObject("meta")
+        val parsedLat = meta?.optDouble("latitude", DEFAULT_LATITUDE)?.takeIf { !it.isNaN() } ?: DEFAULT_LATITUDE
+        val parsedLon = meta?.optDouble("longitude", DEFAULT_LONGITUDE)?.takeIf { !it.isNaN() } ?: DEFAULT_LONGITUDE
         val hijri = date.getJSONObject("hijri")
         val hijriLabel = "${hijri.optString("day")} ${hijri.getJSONObject("month").optString("en")} ${hijri.optString("year")} AH"
         val gregLabel = date.optString("readable")
@@ -204,7 +211,9 @@ class PrayerTimesService(private val context: Context) {
             gregorianDate = gregLabel,
             prayers = list,
             isLiveFromApi = isLive,
-            updatedLabel = if (isLive) "Live · Aladhan" else "Cached offline"
+            updatedLabel = if (isLive) "Live · Aladhan" else "Cached offline",
+            latitude = parsedLat,
+            longitude = parsedLon
         )
     }
 

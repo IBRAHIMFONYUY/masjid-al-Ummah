@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,12 +20,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -33,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +48,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.BuildConfig
 import com.example.data.AiResponseState
+import com.example.data.getLocalDebugAppCheckSecret
+import com.example.data.isAppCheckError
 import com.example.ui.MasjidViewModel
+import com.google.firebase.appcheck.FirebaseAppCheck
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -240,18 +252,73 @@ fun GeminiAssistantSheet(
                     }
                 }
                 is AiResponseState.Error -> {
-                    Surface(
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        modifier = Modifier.fillMaxWidth()
+                    AppCheckAwareErrorCard(message = state.message)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AppCheckAwareErrorCard(
+    message: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val appCheckIssue = isAppCheckError(message)
+    var debugSecret by remember(message) {
+        mutableStateOf(if (BuildConfig.DEBUG && appCheckIssue) getLocalDebugAppCheckSecret(context) else null)
+    }
+
+    LaunchedEffect(message) {
+        if (BuildConfig.DEBUG && appCheckIssue && debugSecret == null) {
+            runCatching {
+                FirebaseAppCheck.getInstance().getAppCheckToken(false)
+                    .addOnCompleteListener {
+                        debugSecret = getLocalDebugAppCheckSecret(context)
+                    }
+            }
+        }
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.errorContainer,
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+            if (BuildConfig.DEBUG && appCheckIssue) {
+                Text(
+                    text = "Debug build tip: Register this device's Debug App Check UUID in Firebase Console → App Check → Apps → Manage debug tokens.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
+                )
+                if (!debugSecret.isNullOrBlank()) {
+                    Text(
+                        text = debugSecret!!,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugSecret))
+                            Toast.makeText(context, "Copied Debug App Check UUID", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.testTag("copy_app_check_debug_token_button")
                     ) {
-                        Text(
-                            text = state.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Copy Debug UUID")
                     }
                 }
             }

@@ -1,7 +1,9 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
@@ -108,6 +110,12 @@ class MainActivity : ComponentActivity() {
                 MasjidUmarApp()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        configureAppCheck(this, intent)
     }
 }
 
@@ -231,6 +239,10 @@ private fun AuthenticatedMasjidShell(
             )
         }
         return
+    }
+
+    BackHandler(enabled = selectedTab != MasjidTab.HOME && !showGeminiSheet) {
+        selectedTab = MasjidTab.HOME
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {

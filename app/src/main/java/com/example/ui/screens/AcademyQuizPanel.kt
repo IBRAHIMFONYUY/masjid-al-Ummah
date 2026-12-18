@@ -174,11 +174,7 @@ fun LazyListScope.academyQuizSection(
 
     if (aiError != null) {
         item {
-            Text(
-                text = aiError,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error
-            )
+            AppCheckAwareErrorCard(message = aiError)
         }
     }
 
