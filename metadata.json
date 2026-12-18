@@ -1,0 +1,6 @@
+{
+  "name": "Masjid Umar",
+  "description": "All-in-one digital community platform for Masjidul Umar with mosque info, Islamic learning, community services, mosque management, and transparent Zakat & donations.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

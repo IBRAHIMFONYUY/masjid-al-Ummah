@@ -1,0 +1,384 @@
+{
+  "entities": {
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized mosque administrator marker document keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Administrator user ID" },
+        "title": { "type": "string", "description": "Leadership title (e.g., Imam, Board Chair)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["uid", "title", "createdAt"]
+    },
+    "AdminAccessRequest": {
+      "title": "AdminAccessRequest",
+      "description": "Pending, approved, or rejected admin account access request awaiting super-admin verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "requestedTitle": { "type": "string" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "adminMessage": { "type": "string" },
+        "reviewedBy": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "requestedTitle", "status", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "MemberProfile": {
+      "title": "MemberProfile",
+      "description": "Non-PII mosque member registration record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["MEMBER", "VOLUNTEER", "EDUCATOR", "TREASURER", "ADMIN"] },
+        "householdSize": { "type": "integer" },
+        "skills": { "type": "string" },
+        "committee": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "householdSize", "createdAt", "updatedAt"]
+    },
+    "MemberPrivateInfo": {
+      "title": "MemberPrivateInfo",
+      "description": "Isolated PII contact details strictly accessible to owner or admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "address": { "type": "string" },
+        "emergencyContact": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "updatedAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Public mosque announcement.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "category": { "type": "string", "enum": ["PRAYER", "COMMUNITY", "EDUCATION", "EMERGENCY", "GENERAL"] },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "category", "authorId", "authorName", "pinned", "visibility", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "MosqueEvent": {
+      "title": "MosqueEvent",
+      "description": "Upcoming mosque event or gathering.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "timeLabel": { "type": "string" },
+        "location": { "type": "string" },
+        "category": { "type": "string", "enum": ["WORSHIP", "YOUTH", "FAMILY", "LEARNING", "SERVICE"] },
+        "capacity": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "dateLabel", "timeLabel", "location", "category", "capacity", "visibility", "authorId", "createdAt", "updatedAt"]
+    },
+    "LearningProgram": {
+      "title": "LearningProgram",
+      "description": "Quran or Islamic studies program.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "instructor": { "type": "string" },
+        "summary": { "type": "string" },
+        "schedule": { "type": "string" },
+        "track": { "type": "string", "enum": ["QURAN", "TAJWEED", "ARABIC", "FIQH", "SEERAH", "YOUTH"] },
+        "level": { "type": "string", "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED", "ALL_LEVELS"] },
+        "totalLessons": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "instructor", "summary", "schedule", "track", "level", "totalLessons", "visibility", "authorId", "createdAt", "updatedAt"]
+    },
+    "Enrollment": {
+      "title": "Enrollment",
+      "description": "User's personal enrollment and progress in an Islamic learning program.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "programId": { "type": "string" },
+        "programTitle": { "type": "string" },
+        "completedLessons": { "type": "integer" },
+        "totalLessons": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "PAUSED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "programId", "programTitle", "completedLessons", "totalLessons", "status", "createdAt", "updatedAt"]
+    },
+    "CommunityInitiative": {
+      "title": "CommunityInitiative",
+      "description": "Community service, youth activity, or social initiative.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "category": { "type": "string", "enum": ["SUPPORT", "YOUTH", "SOCIAL", "VOLUNTEER"] },
+        "schedule": { "type": "string" },
+        "coordinator": { "type": "string" },
+        "spotsAvailable": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "summary", "category", "schedule", "coordinator", "spotsAvailable", "visibility", "authorId", "createdAt", "updatedAt"]
+    },
+    "EventRsvp": {
+      "title": "EventRsvp",
+      "description": "Member RSVP or volunteer registration for an event or initiative.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "targetId": { "type": "string" },
+        "targetTitle": { "type": "string" },
+        "kind": { "type": "string", "enum": ["EVENT", "INITIATIVE"] },
+        "attendees": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "targetId", "targetTitle", "kind", "attendees", "createdAt"]
+    },
+    "ServiceRequest": {
+      "title": "ServiceRequest",
+      "description": "Private community support or counseling request submitted by a member.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["ZAKAT_AID", "FAMILY", "COUNSELING", "NEW_MUSLIM", "NIKAH", "AQIQAH", "OTHER"] },
+        "subject": { "type": "string" },
+        "details": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "IN_REVIEW", "RESOLVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "subject", "details", "status", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Member check-in for Jumu'ah, classes, or community activities.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "activityTitle": { "type": "string" },
+        "category": { "type": "string", "enum": ["JUMUAH", "HALAQA", "QURAN_CLASS", "VOLUNTEER", "BOARD"] },
+        "dateLabel": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "activityTitle", "category", "dateLabel", "createdAt"]
+    },
+    "InternalNotice": {
+      "title": "InternalNotice",
+      "description": "Internal communication bulletin for members, volunteers, and leadership.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "audience": { "type": "string", "enum": ["ALL_MEMBERS", "VOLUNTEERS", "LEADERSHIP"] },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "body", "audience", "authorId", "authorName", "dateLabel", "createdAt"]
+    },
+    "DonationRecord": {
+      "title": "DonationRecord",
+      "description": "Private member donation or Zakat record strictly isolated to owner or admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "donorName": { "type": "string" },
+        "fundType": { "type": "string", "enum": ["GENERAL", "ZAKAT_AL_MAL", "ZAKAT_AL_FITR", "ZAKAT", "SADAQAH", "WAQF", "EDUCATION", "COMMUNITY_CARE"] },
+        "amountCents": { "type": "integer" },
+        "note": { "type": "string" },
+        "campaignId": { "type": "string" },
+        "status": { "type": "string", "enum": ["RECORDED", "VERIFIED"] },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "donorName", "fundType", "amountCents", "status", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "BaitulMalCampaign": {
+      "title": "BaitulMalCampaign",
+      "description": "Admin-launched Baitul Mal Zakat al-Fitr, Zakat al-Mal, or relief campaign.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "fundType": { "type": "string", "enum": ["GENERAL", "ZAKAT_AL_MAL", "ZAKAT_AL_FITR", "SADAQAH", "WAQF", "COMMUNITY_CARE"] },
+        "goalCents": { "type": "integer" },
+        "raisedCents": { "type": "integer" },
+        "status": { "type": "string", "enum": ["ACTIVE", "CLOSED"] },
+        "deadlineLabel": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "fundType", "goalCents", "raisedCents", "status", "deadlineLabel", "visibility", "authorId", "createdAt", "updatedAt"]
+    },
+    "FeedPost": {
+      "title": "FeedPost",
+      "description": "Public Islamic community feed post with likes, comments, and shares.",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "authorRole": { "type": "string", "enum": ["MEMBER", "ADMIN"] },
+        "category": { "type": "string", "enum": ["QURAN", "HADITH", "REMINDER", "REFLECTION", "COMMUNITY", "EDUCATION"] },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["NONE", "IMAGE", "YOUTUBE", "VIDEO"] },
+        "mediaUrl": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "likeCount": { "type": "integer" },
+        "commentCount": { "type": "integer" },
+        "shareCount": { "type": "integer" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "authorRole", "category", "content", "likeCount", "commentCount", "shareCount", "visibility", "dateLabel", "createdAt", "updatedAt"]
+    },
+    "FeedComment": {
+      "title": "FeedComment",
+      "description": "Comment on a community feed post.",
+      "type": "object",
+      "properties": {
+        "postId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "dateLabel": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["postId", "authorId", "authorName", "text", "dateLabel", "createdAt"]
+    },
+    "FeedLike": {
+      "title": "FeedLike",
+      "description": "Per-user like marker on a community feed post.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "FinancialReport": {
+      "title": "FinancialReport",
+      "description": "Published monthly or quarterly mosque financial transparency report.",
+      "type": "object",
+      "properties": {
+        "periodLabel": { "type": "string" },
+        "incomeCents": { "type": "integer" },
+        "expenseCents": { "type": "integer" },
+        "zakatDistributedCents": { "type": "integer" },
+        "summary": { "type": "string" },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["periodLabel", "incomeCents", "expenseCents", "zakatDistributedCents", "summary", "visibility", "authorId", "createdAt"]
+    },
+    "AcademyQuestion": {
+      "title": "AcademyQuestion",
+      "description": "Admin-published interactive Islamic Academy MCQ or real-life scenario question.",
+      "type": "object",
+      "properties": {
+        "topic": { "type": "string", "enum": ["QURAN", "FIQH", "SEERAH", "ZAKAT", "SCENARIO"] },
+        "questionType": { "type": "string", "enum": ["MCQ", "SCENARIO"] },
+        "prompt": { "type": "string" },
+        "options": { "type": "array", "items": { "type": "string" } },
+        "correctIndex": { "type": "integer" },
+        "explanation": { "type": "string" },
+        "reference": { "type": "string" },
+        "difficulty": { "type": "string", "enum": ["BEGINNER", "INTERMEDIATE", "ADVANCED"] },
+        "visibility": { "type": "string", "enum": ["PUBLIC"] },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["topic", "questionType", "prompt", "options", "correctIndex", "explanation", "visibility", "authorId", "createdAt"]
+    },
+    "AcademyProgress": {
+      "title": "AcademyProgress",
+      "description": "Per-user synced Islamic Academy XP and quiz accuracy by topic.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "topic": { "type": "string", "enum": ["QURAN", "FIQH", "SEERAH", "ZAKAT", "SCENARIO"] },
+        "answeredCount": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "xp": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "topic", "answeredCount", "correctCount", "xp", "updatedAt"]
+    },
+    "QuranBookmark": {
+      "title": "QuranBookmark",
+      "description": "Per-user synced Noble Qur'an reading bookmark.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "surahNumber": { "type": "integer" },
+        "surahName": { "type": "string" },
+        "ayahNumber": { "type": "integer" },
+        "updatedLabel": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "surahNumber", "surahName", "ayahNumber", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": { "schema": "AdminRecord", "description": "Administrator role registry" },
+    "/adminRequests/{requestUid}": { "schema": "AdminAccessRequest", "description": "Admin account approval queue" },
+    "/users/{userId}": { "schema": "MemberProfile", "description": "Member registration profile (non-PII)" },
+    "/users/{userId}/private/{docId}": { "schema": "MemberPrivateInfo", "description": "Private PII contact record" },
+    "/users/{userId}/enrollments/{enrollmentId}": { "schema": "Enrollment", "description": "Personal Islamic learning enrollments" },
+    "/users/{userId}/attendance/{attendanceId}": { "schema": "AttendanceRecord", "description": "Personal attendance logs" },
+    "/users/{userId}/rsvps/{rsvpId}": { "schema": "EventRsvp", "description": "Personal event & initiative RSVPs" },
+    "/users/{userId}/serviceRequests/{requestId}": { "schema": "ServiceRequest", "description": "Private community aid, Nikah, Aqiqah & support requests" },
+    "/users/{userId}/academyProgress/{topicId}": { "schema": "AcademyProgress", "description": "Per-user synced Academy XP and accuracy" },
+    "/users/{userId}/quranBookmarks/{bookmarkId}": { "schema": "QuranBookmark", "description": "Per-user synced Qur'an bookmark" },
+    "/academyQuestions/{questionId}": { "schema": "AcademyQuestion", "description": "Live Islamic Academy quiz & scenario questions" },
+    "/feedPosts/{postId}": { "schema": "FeedPost", "description": "Public Islamic community feed posts" },
+    "/feedPosts/{postId}/likes/{userId}": { "schema": "FeedLike", "description": "Per-user post likes" },
+    "/feedPosts/{postId}/comments/{commentId}": { "schema": "FeedComment", "description": "Post comments" },
+    "/announcements/{announcementId}": { "schema": "Announcement", "description": "Official admin-only mosque announcements" },
+    "/events/{eventId}": { "schema": "MosqueEvent", "description": "Upcoming mosque events" },
+    "/programs/{programId}": { "schema": "LearningProgram", "description": "Islamic learning programs" },
+    "/initiatives/{initiativeId}": { "schema": "CommunityInitiative", "description": "Community service initiatives" },
+    "/internalNotices/{noticeId}": { "schema": "InternalNotice", "description": "Internal communication notices" },
+    "/campaigns/{campaignId}": { "schema": "BaitulMalCampaign", "description": "Admin-launched Baitul Mal campaigns" },
+    "/donations/{donationId}": { "schema": "DonationRecord", "description": "Private member donation and Zakat records" },
+    "/financialReports/{reportId}": { "schema": "FinancialReport", "description": "Published financial transparency reports" }
+  }
+}

@@ -1,0 +1,500 @@
+package com.example.data
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class LoginRolePortal(val label: String, val badge: String) {
+    MEMBER("Community Member", "Member Access"),
+    ADMIN("Mosque Admin", "Verified Admin")
+}
+
+enum class MemberRole(val label: String) {
+    MEMBER("Member"),
+    VOLUNTEER("Volunteer"),
+    EDUCATOR("Educator"),
+    TREASURER("Treasurer"),
+    ADMIN("Admin");
+
+    companion object {
+        fun safeValueOf(raw: String?): MemberRole =
+            entries.firstOrNull { it.name == raw } ?: MEMBER
+    }
+}
+
+enum class FeedCategory(val label: String) {
+    QURAN("Qur'an"),
+    HADITH("Hadith"),
+    REMINDER("Reminder"),
+    REFLECTION("Reflection"),
+    EDUCATION("Madarassatu"),
+    COMMUNITY("Community");
+
+    companion object {
+        fun safeValueOf(raw: String?): FeedCategory =
+            entries.firstOrNull { it.name == raw } ?: REMINDER
+    }
+}
+
+enum class AnnouncementCategory(val label: String) {
+    PRAYER("Prayer"),
+    COMMUNITY("Community"),
+    EDUCATION("Education"),
+    EMERGENCY("Urgent"),
+    GENERAL("General");
+
+    companion object {
+        fun safeValueOf(raw: String?): AnnouncementCategory =
+            entries.firstOrNull { it.name == raw } ?: GENERAL
+    }
+}
+
+enum class EventCategory(val label: String) {
+    WORSHIP("Worship"),
+    YOUTH("Youth"),
+    FAMILY("Family"),
+    LEARNING("Learning"),
+    SERVICE("Service");
+
+    companion object {
+        fun safeValueOf(raw: String?): EventCategory =
+            entries.firstOrNull { it.name == raw } ?: WORSHIP
+    }
+}
+
+enum class LearningTrack(val label: String) {
+    QURAN("Qur'an"),
+    TAJWEED("Tajweed"),
+    ARABIC("Arabic"),
+    FIQH("Fiqh"),
+    SEERAH("Seerah"),
+    YOUTH("An-Nur / Youth");
+
+    companion object {
+        fun safeValueOf(raw: String?): LearningTrack =
+            entries.firstOrNull { it.name == raw } ?: QURAN
+    }
+}
+
+enum class LearningLevel(val label: String) {
+    BEGINNER("Beginner"),
+    INTERMEDIATE("Intermediate"),
+    ADVANCED("Advanced"),
+    ALL_LEVELS("All Ages");
+
+    companion object {
+        fun safeValueOf(raw: String?): LearningLevel =
+            entries.firstOrNull { it.name == raw } ?: ALL_LEVELS
+    }
+}
+
+enum class InitiativeCategory(val label: String) {
+    SUPPORT("Baitul Mal"),
+    YOUTH("Youth"),
+    SOCIAL("An-Nur & Social"),
+    VOLUNTEER("Volunteer");
+
+    companion object {
+        fun safeValueOf(raw: String?): InitiativeCategory =
+            entries.firstOrNull { it.name == raw } ?: SUPPORT
+    }
+}
+
+enum class ServiceRequestCategory(val label: String) {
+    NIKAH("Marriage (Nikah)"),
+    AQIQAH("Naming (Aqiqah)"),
+    ZAKAT_AID("Baitul Mal Aid"),
+    FAMILY("Family Support"),
+    COUNSELING("Counseling"),
+    NEW_MUSLIM("New Muslim Care"),
+    OTHER("Other");
+
+    companion object {
+        fun safeValueOf(raw: String?): ServiceRequestCategory =
+            entries.firstOrNull { it.name == raw } ?: OTHER
+    }
+}
+
+enum class AttendanceCategory(val label: String) {
+    JUMUAH("Jumu'ah"),
+    HALAQA("Study Circle"),
+    QURAN_CLASS("Madarassatu"),
+    VOLUNTEER("Volunteer"),
+    BOARD("Leadership");
+
+    companion object {
+        fun safeValueOf(raw: String?): AttendanceCategory =
+            entries.firstOrNull { it.name == raw } ?: JUMUAH
+    }
+}
+
+enum class NoticeAudience(val label: String) {
+    ALL_MEMBERS("All Members"),
+    VOLUNTEERS("Volunteers"),
+    LEADERSHIP("Leadership");
+
+    companion object {
+        fun safeValueOf(raw: String?): NoticeAudience =
+            entries.firstOrNull { it.name == raw } ?: ALL_MEMBERS
+    }
+}
+
+enum class FundType(val label: String, val description: String) {
+    ZAKAT_AL_MAL("Zakat al-Mal", "Annual obligatory charity via Baitul Mal"),
+    ZAKAT_AL_FITR("Zakat al-Fitr", "Eid food & relief distribution"),
+    SADAQAH("Sadaqah", "Ongoing voluntary charity"),
+    GENERAL("General Fund", "Mosque maintenance & amenities"),
+    WAQF("Waqf Endowment", "Long-term sanctuary & expansion"),
+    EDUCATION("Madarassatu", "Qur'anic education & learning circles"),
+    COMMUNITY_CARE("Community Care", "Support for households in need");
+
+    companion object {
+        fun safeValueOf(raw: String?): FundType =
+            when (raw) {
+                "ZAKAT" -> ZAKAT_AL_MAL
+                else -> entries.firstOrNull { it.name == raw } ?: GENERAL
+            }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class MemberProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val role: String = "MEMBER",
+    val householdSize: Long = 1L,
+    val skills: String = "",
+    val committee: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class MemberPrivateInfo(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val address: String = "",
+    val emergencyContact: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FeedPost(
+    @DocumentId val id: String = "",
+    val authorId: String = "",
+    val authorName: String = "",
+    val authorRole: String = "MEMBER",
+    val category: String = "REMINDER",
+    val title: String = "",
+    val content: String = "",
+    val mediaType: String = "NONE",
+    val mediaUrl: String = "",
+    val imageBase64: String = "",
+    val likeCount: Long = 0L,
+    val commentCount: Long = 0L,
+    val shareCount: Long = 0L,
+    val visibility: String = "PUBLIC",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FeedComment(
+    @DocumentId val id: String = "",
+    val postId: String = "",
+    val authorId: String = "",
+    val authorName: String = "",
+    val text: String = "",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BaitulMalCampaign(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val fundType: String = "ZAKAT_AL_MAL",
+    val goalCents: Long = 100000L,
+    val raisedCents: Long = 0L,
+    val status: String = "ACTIVE",
+    val deadlineLabel: String = "",
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Announcement(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val body: String = "",
+    val category: String = "GENERAL",
+    val authorId: String = "",
+    val authorName: String = "",
+    val pinned: Boolean = false,
+    val visibility: String = "PUBLIC",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class MosqueEvent(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val description: String = "",
+    val dateLabel: String = "",
+    val timeLabel: String = "",
+    val location: String = "",
+    val category: String = "WORSHIP",
+    val capacity: Long = 100L,
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class LearningProgram(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val instructor: String = "",
+    val summary: String = "",
+    val schedule: String = "",
+    val track: String = "QURAN",
+    val level: String = "ALL_LEVELS",
+    val totalLessons: Long = 12L,
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Enrollment(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val programId: String = "",
+    val programTitle: String = "",
+    val completedLessons: Long = 0L,
+    val totalLessons: Long = 12L,
+    val status: String = "ACTIVE",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CommunityInitiative(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val summary: String = "",
+    val category: String = "SUPPORT",
+    val schedule: String = "",
+    val coordinator: String = "",
+    val spotsAvailable: Long = 20L,
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class EventRsvp(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val targetId: String = "",
+    val targetTitle: String = "",
+    val kind: String = "EVENT",
+    val attendees: Long = 1L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val category: String = "OTHER",
+    val subject: String = "",
+    val details: String = "",
+    val status: String = "SUBMITTED",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AttendanceRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val activityTitle: String = "",
+    val category: String = "JUMUAH",
+    val dateLabel: String = "",
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class InternalNotice(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val body: String = "",
+    val audience: String = "ALL_MEMBERS",
+    val authorId: String = "",
+    val authorName: String = "",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class DonationRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val donorName: String = "",
+    val fundType: String = "GENERAL",
+    val amountCents: Long = 0L,
+    val note: String = "",
+    val campaignId: String = "",
+    val status: String = "RECORDED",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FinancialReport(
+    @DocumentId val id: String = "",
+    val periodLabel: String = "",
+    val incomeCents: Long = 0L,
+    val expenseCents: Long = 0L,
+    val zakatDistributedCents: Long = 0L,
+    val summary: String = "",
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+enum class FeedMediaType(val label: String) {
+    NONE("Text Only"),
+    IMAGE("Image / Photo"),
+    YOUTUBE("YouTube Video"),
+    VIDEO("Video URL");
+
+    companion object {
+        fun safeValueOf(raw: String?): FeedMediaType =
+            entries.firstOrNull { it.name == raw } ?: NONE
+    }
+}
+
+enum class AcademyTopic(val label: String) {
+    QURAN("Qur'an & Tajweed"),
+    FIQH("Fiqh & Worship"),
+    SEERAH("Seerah & History"),
+    ZAKAT("Baitul Mal & Zakat"),
+    SCENARIO("Real-Life Scenarios");
+
+    companion object {
+        fun safeValueOf(raw: String?): AcademyTopic =
+            entries.firstOrNull { it.name == raw } ?: QURAN
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AcademyQuestion(
+    @DocumentId val id: String = "",
+    val topic: String = "QURAN",
+    val questionType: String = "MCQ", // MCQ or SCENARIO
+    val prompt: String = "",
+    val options: List<String> = emptyList(),
+    val correctIndex: Long = 0L,
+    val explanation: String = "",
+    val reference: String = "",
+    val difficulty: String = "BEGINNER",
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AcademyProgress(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val topic: String = "QURAN",
+    val answeredCount: Long = 0L,
+    val correctCount: Long = 0L,
+    val xp: Long = 0L,
+    val lastSurahNumber: Long = 1L,
+    val lastAyahNumber: Long = 1L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class QuranBookmark(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val surahNumber: Long = 1L,
+    val surahName: String = "Al-Faatiha",
+    val ayahNumber: Long = 1L,
+    val updatedLabel: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+enum class AdminApprovalStatus(val label: String) {
+    PENDING("Pending Approval"),
+    APPROVED("Approved"),
+    REJECTED("Declined");
+
+    companion object {
+        fun safeValueOf(raw: String?): AdminApprovalStatus =
+            entries.firstOrNull { it.name == raw } ?: PENDING
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AdminAccessRequest(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val requestedTitle: String = "",
+    val note: String = "",
+    val status: String = "PENDING",
+    val adminMessage: String = "",
+    val reviewedBy: String = "",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

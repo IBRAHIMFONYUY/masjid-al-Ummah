@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Masjid Umar</string>
+    <string name="masjid_full_name">Masjidul Umar</string>
+    <string name="masjid_tagline">Worship · Madarassatu L-Ummah · Baitul Mal</string>
+    <string name="sign_in_with_google">Sign in with Google</string>
+    <string name="sign_out">Sign out</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_feed">Feed</string>
+    <string name="nav_programs">Academy</string>
+    <string name="nav_baitul_mal">Baitul Mal</string>
+    <string name="nav_manage">Manage</string>
+    <string name="auth_welcome_title">Masjidul Umar</string>
+    <string name="auth_welcome_subtitle">Guided by Ameer Alhadji Joro Tume Mobtaru Fonyuy — a unified hub for prayer, Islamic knowledge, ceremonies, and Baitul Mal stewardship.</string>
+    <string name="masjid_leader_name">Ameer Alhadji Joro Tume Mobtaru Fonyuy</string>
+    <string name="masjid_address">Masjidul Umar · Men &amp; Women Prayer Halls</string>
+    <string name="masjid_phone">Contact via Community Desk</string>
+    <string name="masjid_email">office@masjidumar.org</string>
+    <string name="masjid_hours">Open for all 5 daily prayers · Peak: Maghrib, Isha &amp; Jumu\'ah</string>
+    <string name="error_generic">Something went wrong. Please try again.</string>
+</resources>

@@ -1,0 +1,786 @@
+package com.example.ui
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AcademyProgress
+import com.example.data.AcademyQuestion
+import com.example.data.AcademyTopic
+import com.example.data.AdminAccessRequest
+import com.example.data.AiResponseState
+import com.example.data.Announcement
+import com.example.data.AnnouncementCategory
+import com.example.data.AttendanceCategory
+import com.example.data.AttendanceRecord
+import com.example.data.BaitulMalCampaign
+import com.example.data.CommunityInitiative
+import com.example.data.DonationRecord
+import com.example.data.Enrollment
+import com.example.data.EventCategory
+import com.example.data.EventRsvp
+import com.example.data.FeedCategory
+import com.example.data.FeedComment
+import com.example.data.FeedMediaType
+import com.example.data.FeedPost
+import com.example.data.FinancialReport
+import com.example.data.FundType
+import com.example.data.InitiativeCategory
+import com.example.data.InternalNotice
+import com.example.data.LearningLevel
+import com.example.data.LearningProgram
+import com.example.data.LearningTrack
+import com.example.data.LivePrayerData
+import com.example.data.MasjidGeminiService
+import com.example.data.MasjidRepository
+import com.example.data.MemberPrivateInfo
+import com.example.data.MemberProfile
+import com.example.data.MemberRole
+import com.example.data.MosqueEvent
+import com.example.data.MosqueInfoData
+import com.example.data.NetworkMonitor
+import com.example.data.NextPrayerCountdown
+import com.example.data.NoticeAudience
+import com.example.data.NotificationHelper
+import com.example.data.PrayerTimesService
+import com.example.data.QuranApiService
+import com.example.data.QuranBookmark
+import com.example.data.QuranSurahContent
+import com.example.data.QuranSurahSummary
+import com.example.data.ServiceRequest
+import com.example.data.ServiceRequestCategory
+import com.example.data.UiState
+import com.example.data.extractFirestoreError
+import com.example.data.friendlyMessage
+import com.example.data.isVerifiedAdminEmail
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+class MasjidViewModel(
+    private val repository: MasjidRepository,
+    appContext: Context? = null,
+    private val geminiService: MasjidGeminiService = MasjidGeminiService()
+) : ViewModel() {
+
+    private val context: Context? = appContext?.applicationContext
+    private val networkMonitor: NetworkMonitor? = context?.let { NetworkMonitor(it) }
+    private val prayerService: PrayerTimesService? = context?.let { PrayerTimesService(it) }
+    private val quranService: QuranApiService? = context?.let { QuranApiService(it) }
+
+    private val currentUser = Firebase.auth.currentUser
+    val currentUserId: String = currentUser?.uid ?: ""
+    val currentUserName: String = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Community Member"
+    val currentUserEmail: String = currentUser?.email ?: ""
+    private val isSuperAdminEmail: Boolean = isVerifiedAdminEmail(currentUser?.email, currentUser?.isEmailVerified == true)
+
+    private val _adminAccessFlow = MutableStateFlow(isSuperAdminEmail)
+    val adminAccessFlow: StateFlow<Boolean> = _adminAccessFlow.asStateFlow()
+
+    // Observable Compose state so all screens recompose live when admin approval completes
+    var adminAccess: Boolean by mutableStateOf(isSuperAdminEmail)
+        private set
+
+    private val _adminStatusChecked = MutableStateFlow(isSuperAdminEmail)
+    val adminStatusChecked: StateFlow<Boolean> = _adminStatusChecked.asStateFlow()
+
+    private val _feedback = MutableSharedFlow<String>(extraBufferCapacity = 6)
+    val feedback: SharedFlow<String> = _feedback.asSharedFlow()
+
+    private val _aiState = MutableStateFlow<AiResponseState>(AiResponseState.Idle)
+    val aiState: StateFlow<AiResponseState> = _aiState.asStateFlow()
+    private var aiJob: Job? = null
+
+    // --- Connectivity & Offline Sync Status ---
+    private val _isOnline = MutableStateFlow(networkMonitor?.isCurrentlyOnline() ?: true)
+    val isOnline: StateFlow<Boolean> = _isOnline.asStateFlow()
+
+    // --- Live Prayer Times & Alerts ---
+    private val _livePrayerData = MutableStateFlow(
+        LivePrayerData(
+            city = PrayerTimesService.DEFAULT_CITY,
+            country = PrayerTimesService.DEFAULT_COUNTRY,
+            hijriDate = "Live schedule loading...",
+            gregorianDate = "",
+            prayers = MosqueInfoData.prayerSchedule,
+            isLiveFromApi = false,
+            updatedLabel = "Syncing..."
+        )
+    )
+    val livePrayerData: StateFlow<LivePrayerData> = _livePrayerData.asStateFlow()
+
+    private val _nextPrayer = MutableStateFlow<NextPrayerCountdown?>(null)
+    val nextPrayer: StateFlow<NextPrayerCountdown?> = _nextPrayer.asStateFlow()
+
+    private val _prayerAlertsEnabled = MutableStateFlow(false)
+    val prayerAlertsEnabled: StateFlow<Boolean> = _prayerAlertsEnabled.asStateFlow()
+
+    private val _feedAlertsEnabled = MutableStateFlow(true)
+    val feedAlertsEnabled: StateFlow<Boolean> = _feedAlertsEnabled.asStateFlow()
+
+    // --- Live Qur'an Reader ---
+    private val _surahListState = MutableStateFlow<UiState<List<QuranSurahSummary>>>(UiState.Loading)
+    val surahListState: StateFlow<UiState<List<QuranSurahSummary>>> = _surahListState.asStateFlow()
+
+    private val _currentSurahState = MutableStateFlow<UiState<QuranSurahContent>?>(null)
+    val currentSurahState: StateFlow<UiState<QuranSurahContent>?> = _currentSurahState.asStateFlow()
+
+    // --- Seen IDs for Real-Time Device Notifications (skip initial load) ---
+    private var seenAnnouncements: MutableSet<String>? = null
+    private var seenCampaigns: MutableSet<String>? = null
+    private var seenPosts: MutableSet<String>? = null
+    private var seenAdminRequests: MutableSet<String>? = null
+    private var lastObservedMyRequestStatus: String? = null
+    private var hasObservedInitialMyRequest: Boolean = false
+
+    private fun <T> Flow<T>.asUiState(fallbackError: String): StateFlow<UiState<T>> =
+        this.map<T, UiState<T>> { UiState.Success(it) }
+            .catch { error ->
+                val fsError = error.extractFirestoreError()
+                if (fsError == null && error is CancellationException) throw error
+                emit(UiState.Error(error.friendlyMessage(fallbackError)))
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = UiState.Loading
+            )
+
+    val feedPostsState: StateFlow<UiState<List<FeedPost>>> =
+        repository.observeFeedPosts().asUiState("Failed to load community feed.")
+
+    val campaignsState: StateFlow<UiState<List<BaitulMalCampaign>>> =
+        repository.observeCampaigns().asUiState("Failed to load Baitul Mal campaigns.")
+
+    val announcementsState: StateFlow<UiState<List<Announcement>>> =
+        repository.observeAnnouncements().asUiState("Failed to load announcements.")
+
+    val eventsState: StateFlow<UiState<List<MosqueEvent>>> =
+        repository.observeEvents().asUiState("Failed to load upcoming events.")
+
+    val programsState: StateFlow<UiState<List<LearningProgram>>> =
+        repository.observePrograms().asUiState("Failed to load learning programs.")
+
+    val initiativesState: StateFlow<UiState<List<CommunityInitiative>>> =
+        repository.observeInitiatives().asUiState("Failed to load community services.")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val internalNoticesState: StateFlow<UiState<List<InternalNotice>>> =
+        adminAccessFlow.flatMapLatest { repository.observeInternalNotices() }
+            .asUiState("Failed to load internal notices.")
+
+    val financialReportsState: StateFlow<UiState<List<FinancialReport>>> =
+        repository.observeFinancialReports().asUiState("Failed to load financial reports.")
+
+    val memberProfileState: StateFlow<UiState<MemberProfile?>> =
+        repository.observeMyProfile().asUiState("Failed to load member profile.")
+
+    val memberPrivateInfoState: StateFlow<UiState<MemberPrivateInfo?>> =
+        repository.observeMyPrivateInfo().asUiState("Failed to load contact info.")
+
+    val myAdminRequestState: StateFlow<UiState<AdminAccessRequest?>> =
+        repository.observeMyAdminRequest().asUiState("Failed to load admin approval status.")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allMembersState: StateFlow<UiState<List<MemberProfile>>> =
+        adminAccessFlow.flatMapLatest { isAdmin ->
+            if (isAdmin) repository.observeAllMembersForAdmin() else flowOf(emptyList())
+        }.asUiState("Failed to load member directory.")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allDonationsForAdminState: StateFlow<UiState<List<DonationRecord>>> =
+        adminAccessFlow.flatMapLatest { isAdmin ->
+            if (isAdmin) repository.observeAllDonationsForAdmin() else flowOf(emptyList())
+        }.asUiState("Failed to load donations ledger.")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allServiceRequestsForAdminState: StateFlow<UiState<List<ServiceRequest>>> =
+        adminAccessFlow.flatMapLatest { isAdmin ->
+            if (isAdmin) repository.observeAllServiceRequestsForAdmin() else flowOf(emptyList())
+        }.asUiState("Failed to load ceremony & aid queue.")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allAdminRequestsState: StateFlow<UiState<List<AdminAccessRequest>>> =
+        adminAccessFlow.flatMapLatest { isAdmin ->
+            if (isAdmin) repository.observeAllAdminRequestsForAdmin() else flowOf(emptyList())
+        }.asUiState("Failed to load admin approval requests.")
+
+    val academyQuestionsState: StateFlow<UiState<List<AcademyQuestion>>> =
+        repository.observeAcademyQuestions().asUiState("Failed to load academy questions.")
+
+    val academyProgressState: StateFlow<UiState<List<AcademyProgress>>> =
+        repository.observeMyAcademyProgress().asUiState("Failed to load academy progress.")
+
+    val quranBookmarkState: StateFlow<UiState<QuranBookmark?>> =
+        repository.observeMyQuranBookmark().asUiState("Failed to load Qur'an bookmark.")
+
+    val enrollmentsState: StateFlow<UiState<List<Enrollment>>> =
+        repository.observeMyEnrollments().asUiState("Failed to load enrollments.")
+
+    val attendanceState: StateFlow<UiState<List<AttendanceRecord>>> =
+        repository.observeMyAttendance().asUiState("Failed to load attendance history.")
+
+    val rsvpsState: StateFlow<UiState<List<EventRsvp>>> =
+        repository.observeMyRsvps().asUiState("Failed to load RSVPs.")
+
+    val serviceRequestsState: StateFlow<UiState<List<ServiceRequest>>> =
+        repository.observeMyServiceRequests().asUiState("Failed to load requests.")
+
+    val donationsState: StateFlow<UiState<List<DonationRecord>>> =
+        repository.observeMyDonations().asUiState("Failed to load giving records.")
+
+    init {
+        startAdminApprovalWatcher()
+        startConnectivityWatcher()
+        startPrayerCountdownTicker()
+        loadInitialPreferencesAndPrayers()
+        startRealtimeNotificationWatchers()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun startAdminApprovalWatcher() {
+        viewModelScope.launch {
+            repository.observeIsApprovedAdmin()
+                .catch { _adminStatusChecked.value = true }
+                .collect { approved ->
+                    val resolved = isSuperAdminEmail || approved
+                    repository.hasApprovedAdminRecord = resolved
+                    _adminAccessFlow.value = resolved
+                    adminAccess = resolved
+                    _adminStatusChecked.value = true
+                }
+        }
+
+        // Watch own request status for live APPROVED / REJECTED notification
+        viewModelScope.launch {
+            repository.observeMyAdminRequest()
+                .catch { }
+                .collect { req ->
+                    val newStatus = req?.status
+                    if (hasObservedInitialMyRequest && newStatus != lastObservedMyRequestStatus) {
+                        val ctx = context
+                        if (newStatus == "APPROVED") {
+                            val msg = req.adminMessage.ifBlank {
+                                "Assalamu Alaikum! Your admin account has been approved. You can now access the Admin Dashboard."
+                            }
+                            _feedback.tryEmit(msg)
+                            if (ctx != null) {
+                                NotificationHelper.showNotification(
+                                    ctx,
+                                    NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                    7001,
+                                    "Admin Account Approved!",
+                                    msg
+                                )
+                            }
+                        } else if (newStatus == "REJECTED") {
+                            val msg = req.adminMessage.ifBlank {
+                                "Your admin access request was declined. Contact mosque leadership for assistance."
+                            }
+                            _feedback.tryEmit(msg)
+                            if (ctx != null) {
+                                NotificationHelper.showNotification(
+                                    ctx,
+                                    NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                    7002,
+                                    "Admin Request Update",
+                                    msg
+                                )
+                            }
+                        }
+                    }
+                    hasObservedInitialMyRequest = true
+                    lastObservedMyRequestStatus = newStatus
+                }
+        }
+
+        // Admins receive realtime notification whenever a new pending admin request arrives
+        viewModelScope.launch {
+            adminAccessFlow.flatMapLatest { isAdmin ->
+                if (isAdmin) repository.observeAllAdminRequestsForAdmin() else flowOf(emptyList())
+            }.catch { }.collect { list ->
+                val pending = list.filter { it.status == "PENDING" }
+                val currentIds = pending.map { it.uid }.toMutableSet()
+                val seen = seenAdminRequests
+                if (seen == null) {
+                    if (adminAccess) seenAdminRequests = currentIds
+                } else {
+                    pending.firstOrNull { it.uid !in seen }?.let { newest ->
+                        context?.let { ctx ->
+                            NotificationHelper.showNotification(
+                                ctx,
+                                NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                7100 + newest.uid.hashCode().and(0x03FF),
+                                "New Admin Approval Request",
+                                "${newest.displayName} requested ${newest.requestedTitle} access."
+                            )
+                        }
+                    }
+                    seen.addAll(currentIds)
+                }
+            }
+        }
+    }
+
+    private fun startConnectivityWatcher() {
+        val monitor = networkMonitor ?: return
+        var wasOffline = !monitor.isCurrentlyOnline()
+        viewModelScope.launch {
+            monitor.isOnline.collect { online ->
+                _isOnline.value = online
+                if (online && wasOffline) {
+                    _feedback.tryEmit("Back online — syncing offline changes automatically.")
+                    refreshPrayerTimes()
+                }
+                wasOffline = !online
+            }
+        }
+    }
+
+    private fun loadInitialPreferencesAndPrayers() {
+        val pService = prayerService ?: return
+        viewModelScope.launch {
+            _prayerAlertsEnabled.value = pService.getPrayerAlertsEnabled()
+            _feedAlertsEnabled.value = pService.getFeedAlertsEnabled()
+            val data = pService.fetchPrayerTimes()
+            _livePrayerData.value = data
+            _nextPrayer.value = pService.computeNextPrayer(data.prayers)
+            if (_prayerAlertsEnabled.value && context != null) {
+                NotificationHelper.schedulePrayerAlerts(context, data.prayers)
+            }
+        }
+    }
+
+    private fun startPrayerCountdownTicker() {
+        val pService = prayerService ?: return
+        viewModelScope.launch {
+            while (true) {
+                _nextPrayer.value = pService.computeNextPrayer(_livePrayerData.value.prayers)
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun startRealtimeNotificationWatchers() {
+        val ctx = context ?: return
+
+        viewModelScope.launch {
+            repository.observeAnnouncements()
+                .catch { }
+                .collect { items ->
+                    val currentIds = items.map { it.id }.toMutableSet()
+                    val seen = seenAnnouncements
+                    if (seen == null) {
+                        seenAnnouncements = currentIds
+                    } else if (_feedAlertsEnabled.value) {
+                        items.firstOrNull { it.id !in seen }?.let { newest ->
+                            NotificationHelper.showNotification(
+                                ctx,
+                                NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                1000 + newest.id.hashCode().and(0x0FFF),
+                                "Official Announcement: ${newest.title}",
+                                newest.body.take(140)
+                            )
+                        }
+                        seen.addAll(currentIds)
+                    } else {
+                        seen.addAll(currentIds)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            repository.observeCampaigns()
+                .catch { }
+                .collect { items ->
+                    val currentIds = items.map { it.id }.toMutableSet()
+                    val seen = seenCampaigns
+                    if (seen == null) {
+                        seenCampaigns = currentIds
+                    } else if (_feedAlertsEnabled.value) {
+                        items.firstOrNull { it.id !in seen }?.let { newest ->
+                            NotificationHelper.showNotification(
+                                ctx,
+                                NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                2000 + newest.id.hashCode().and(0x0FFF),
+                                "New Baitul Mal Campaign: ${newest.title}",
+                                newest.description.take(140)
+                            )
+                        }
+                        seen.addAll(currentIds)
+                    } else {
+                        seen.addAll(currentIds)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            repository.observeFeedPosts()
+                .catch { }
+                .collect { items ->
+                    val currentIds = items.map { it.id }.toMutableSet()
+                    val seen = seenPosts
+                    if (seen == null) {
+                        seenPosts = currentIds
+                    } else if (_feedAlertsEnabled.value) {
+                        items.firstOrNull { it.id !in seen && it.authorId != currentUserId }?.let { newest ->
+                            NotificationHelper.showNotification(
+                                ctx,
+                                NotificationHelper.CHANNEL_COMMUNITY,
+                                5000 + newest.id.hashCode().and(0x0FFF),
+                                "${newest.authorName} posted in Masjidul Umar",
+                                newest.title.ifBlank { newest.content.take(120) }
+                            )
+                        }
+                        seen.addAll(currentIds)
+                    } else {
+                        seen.addAll(currentIds)
+                    }
+                }
+        }
+    }
+
+    fun refreshPrayerTimes(city: String? = null, country: String? = null) {
+        val pService = prayerService ?: return
+        viewModelScope.launch {
+            val data = pService.fetchPrayerTimes(city, country)
+            _livePrayerData.value = data
+            _nextPrayer.value = pService.computeNextPrayer(data.prayers)
+            if (_prayerAlertsEnabled.value && context != null) {
+                NotificationHelper.schedulePrayerAlerts(context, data.prayers)
+            }
+            if (city != null || country != null) {
+                _feedback.tryEmit("Prayer times updated for ${data.city}, ${data.country}.")
+            }
+        }
+    }
+
+    fun togglePrayerAlerts(enabled: Boolean) {
+        val pService = prayerService ?: return
+        val ctx = context ?: return
+        viewModelScope.launch {
+            pService.setPrayerAlertsEnabled(enabled)
+            _prayerAlertsEnabled.value = enabled
+            if (enabled) {
+                NotificationHelper.schedulePrayerAlerts(ctx, _livePrayerData.value.prayers)
+                _feedback.tryEmit("Daily prayer time notifications enabled.")
+            } else {
+                NotificationHelper.cancelPrayerAlerts(ctx)
+                _feedback.tryEmit("Prayer time notifications turned off.")
+            }
+        }
+    }
+
+    fun toggleFeedAlerts(enabled: Boolean) {
+        val pService = prayerService ?: return
+        viewModelScope.launch {
+            pService.setFeedAlertsEnabled(enabled)
+            _feedAlertsEnabled.value = enabled
+            _feedback.tryEmit(if (enabled) "Realtime community alerts enabled." else "Community alerts muted.")
+        }
+    }
+
+    // --- Real Qur'an Reader ---
+
+    fun loadSurahList() {
+        val qService = quranService ?: return
+        if (_surahListState.value is UiState.Success) return
+        viewModelScope.launch {
+            _surahListState.value = UiState.Loading
+            qService.fetchSurahList()
+                .onSuccess { _surahListState.value = UiState.Success(it) }
+                .onFailure { err ->
+                    _surahListState.value = UiState.Error(err.localizedMessage ?: "Unable to load Surahs offline.")
+                }
+        }
+    }
+
+    fun openSurah(number: Int) {
+        val qService = quranService ?: return
+        viewModelScope.launch {
+            _currentSurahState.value = UiState.Loading
+            qService.fetchSurah(number)
+                .onSuccess { _currentSurahState.value = UiState.Success(it) }
+                .onFailure { err ->
+                    _currentSurahState.value = UiState.Error(err.localizedMessage ?: "Connect to internet once to cache this Surah.")
+                }
+        }
+    }
+
+    fun closeSurahReader() {
+        _currentSurahState.value = null
+    }
+
+    fun saveQuranBookmark(surahNumber: Int, surahName: String, ayahNumber: Int) =
+        launchMutation("Bookmarked $surahName · Ayah $ayahNumber.") {
+            repository.saveQuranBookmark(surahNumber, surahName, ayahNumber)
+        }
+
+    // --- Islamic Academy ---
+
+    fun recordAcademyAnswer(topic: AcademyTopic, isCorrect: Boolean) {
+        viewModelScope.launch {
+            repository.recordAcademyAnswer(topic, isCorrect)
+        }
+    }
+
+    fun createAcademyQuestion(
+        topic: AcademyTopic,
+        questionType: String,
+        prompt: String,
+        options: List<String>,
+        correctIndex: Int,
+        explanation: String,
+        reference: String
+    ) = launchMutation("New Academy question published live!") {
+        repository.createAcademyQuestion(topic, questionType, prompt, options, correctIndex, explanation, reference)
+    }
+
+    suspend fun generateAcademyQuestionWithGemini(topic: AcademyTopic): Result<AcademyQuestion> =
+        geminiService.generateAcademyQuestion(topic)
+
+    // --- Feed & Comments ---
+
+    fun observeLikedByMe(postId: String): Flow<Boolean> =
+        repository.observePostLikedByMe(postId).catch { emit(false) }
+
+    fun observeComments(postId: String): Flow<List<FeedComment>> =
+        repository.observePostComments(postId).catch { emit(emptyList()) }
+
+    private fun launchMutation(successMessage: String, block: suspend () -> Result<Unit>) {
+        viewModelScope.launch {
+            val result = block()
+            result.onSuccess {
+                _feedback.tryEmit(successMessage)
+            }.onFailure { err ->
+                _feedback.tryEmit(err.friendlyMessage("Action could not be completed."))
+            }
+        }
+    }
+
+    // --- Gemini AI Assistant ---
+
+    fun askGemini(prompt: String) {
+        val clean = prompt.trim()
+        if (clean.isEmpty()) return
+        aiJob?.cancel()
+        aiJob = viewModelScope.launch {
+            geminiService.streamGuidance(clean).collect { state ->
+                _aiState.value = state
+            }
+        }
+    }
+
+    fun clearAiState() {
+        aiJob?.cancel()
+        _aiState.value = AiResponseState.Idle
+    }
+
+    suspend fun draftFeedPostWithGemini(topic: String): Result<String> =
+        geminiService.draftCommunityPost(topic)
+
+    // --- Social Feed Actions ---
+
+    fun createFeedPost(
+        title: String,
+        content: String,
+        category: FeedCategory,
+        mediaType: FeedMediaType = FeedMediaType.NONE,
+        mediaUrl: String = "",
+        imageBase64: String = ""
+    ) = launchMutation("Post shared live to the Islamic Feed.") {
+        repository.createFeedPost(title, content, category, currentUserName, mediaType, mediaUrl, imageBase64)
+    }
+
+    fun toggleLikePost(postId: String, currentlyLiked: Boolean) {
+        viewModelScope.launch {
+            repository.toggleLikePost(postId, currentlyLiked).onFailure { err ->
+                _feedback.tryEmit(err.friendlyMessage("Could not update like."))
+            }
+        }
+    }
+
+    fun addComment(postId: String, text: String) =
+        launchMutation("Comment posted.") {
+            repository.addComment(postId, currentUserName, text)
+        }
+
+    fun incrementShareCount(postId: String) {
+        viewModelScope.launch {
+            repository.incrementShareCount(postId)
+        }
+    }
+
+    fun deleteFeedPost(postId: String) =
+        launchMutation("Post removed.") {
+            repository.deleteFeedPost(postId)
+        }
+
+    // --- Baitul Mal Campaigns ---
+
+    fun launchCampaign(
+        title: String,
+        description: String,
+        fundType: FundType,
+        goalDollars: Double,
+        deadlineLabel: String
+    ) = launchMutation("Baitul Mal campaign launched live.") {
+        repository.launchCampaign(title, description, fundType, goalDollars, deadlineLabel)
+    }
+
+    // --- Admin Service Request Management ---
+
+    fun updateServiceRequestStatus(targetUserId: String, requestId: String, newStatus: String) =
+        launchMutation("Request marked $newStatus.") {
+            repository.updateServiceRequestStatus(targetUserId, requestId, newStatus)
+        }
+
+    // --- Profile, Admin & Mosque Actions ---
+
+    fun saveMemberProfile(
+        displayName: String,
+        householdSize: Long,
+        skills: String,
+        committee: String,
+        email: String,
+        phone: String,
+        address: String,
+        emergencyContact: String,
+        existingProfile: MemberProfile?
+    ) = launchMutation("Member registration saved.") {
+        repository.saveMemberProfile(
+            displayName, householdSize, skills, committee, email, phone, address, emergencyContact, existingProfile
+        )
+    }
+
+    fun updateMemberRole(targetUserId: String, newRole: MemberRole) =
+        launchMutation("Role updated to ${newRole.label}.") {
+            repository.updateMemberRole(targetUserId, newRole)
+        }
+
+    fun createAnnouncement(title: String, body: String, category: AnnouncementCategory, pinned: Boolean) =
+        launchMutation("Official announcement published live.") {
+            repository.createAnnouncement(title, body, category, pinned, currentUserName)
+        }
+
+    fun createEvent(
+        title: String,
+        description: String,
+        dateLabel: String,
+        timeLabel: String,
+        location: String,
+        category: EventCategory,
+        capacity: Long
+    ) = launchMutation("Event created.") {
+        repository.createEvent(title, description, dateLabel, timeLabel, location, category, capacity)
+    }
+
+    fun createProgram(
+        title: String,
+        instructor: String,
+        summary: String,
+        schedule: String,
+        track: LearningTrack,
+        level: LearningLevel,
+        totalLessons: Long
+    ) = launchMutation("Program added.") {
+        repository.createProgram(title, instructor, summary, schedule, track, level, totalLessons)
+    }
+
+    fun enrollInProgram(program: LearningProgram) =
+        launchMutation("Enrolled in ${program.title}.") {
+            repository.enrollInProgram(program)
+        }
+
+    fun advanceEnrollment(enrollment: Enrollment) =
+        launchMutation("Progress updated.") {
+            repository.advanceEnrollment(enrollment)
+        }
+
+    fun createInitiative(
+        title: String,
+        summary: String,
+        category: InitiativeCategory,
+        schedule: String,
+        coordinator: String,
+        spotsAvailable: Long
+    ) = launchMutation("Initiative published.") {
+        repository.createInitiative(title, summary, category, schedule, coordinator, spotsAvailable)
+    }
+
+    fun toggleRsvp(targetId: String, targetTitle: String, kind: String, currentlyJoined: Boolean) =
+        launchMutation(if (currentlyJoined) "RSVP cancelled." else "Spot reserved.") {
+            repository.toggleRsvp(targetId, targetTitle, kind, currentlyJoined)
+        }
+
+    fun submitServiceRequest(category: ServiceRequestCategory, subject: String, details: String) =
+        launchMutation("Request submitted confidentially.") {
+            repository.submitServiceRequest(category, subject, details)
+        }
+
+    fun logAttendance(activityTitle: String, category: AttendanceCategory, notes: String) =
+        launchMutation("Attendance recorded.") {
+            repository.logAttendance(activityTitle, category, notes)
+        }
+
+    fun postInternalNotice(title: String, body: String, audience: NoticeAudience) =
+        launchMutation("Official notice posted.") {
+            repository.postInternalNotice(title, body, audience, currentUserName)
+        }
+
+    fun recordDonation(
+        donorName: String,
+        fundType: FundType,
+        amountDollars: Double,
+        note: String,
+        campaignId: String? = null
+    ) = launchMutation("Contribution recorded. JazakAllah Khair!") {
+        repository.recordDonation(donorName, fundType, amountDollars, note, campaignId)
+    }
+
+    fun publishFinancialReport(
+        periodLabel: String,
+        incomeDollars: Double,
+        expenseDollars: Double,
+        zakatDollars: Double,
+        summary: String
+    ) = launchMutation("Financial report published.") {
+        repository.publishFinancialReport(periodLabel, incomeDollars, expenseDollars, zakatDollars, summary)
+    }
+
+    // --- Admin Account Approval Actions ---
+
+    fun submitAdminAccessRequest(displayName: String, requestedTitle: String, note: String) =
+        launchMutation("Admin account submitted! Awaiting database approval.") {
+            repository.submitAdminAccessRequest(displayName, requestedTitle, note)
+        }
+
+    fun approveAdminRequest(request: AdminAccessRequest, message: String) =
+        launchMutation("Approved ${request.displayName}! Notification sent.") {
+            repository.approveAdminRequest(request, message)
+        }
+
+    fun rejectAdminRequest(request: AdminAccessRequest, message: String) =
+        launchMutation("Updated request status for ${request.displayName}.") {
+            repository.rejectAdminRequest(request, message)
+        }
+}

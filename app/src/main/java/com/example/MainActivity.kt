@@ -1,0 +1,365 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AdminPanelSettings
+import androidx.compose.material.icons.outlined.DynamicFeed
+import androidx.compose.material.icons.outlined.Mosque
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.VolunteerActivism
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.DynamicFeed
+import androidx.compose.material.icons.rounded.Mosque
+import androidx.compose.material.icons.rounded.School
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.LoginRolePortal
+import com.example.data.MasjidRepository
+import com.example.data.NotificationHelper
+import com.example.data.configureAppCheck
+import com.example.data.signOutUser
+import com.example.ui.MasjidViewModel
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.FeedScreen
+import com.example.ui.screens.GeminiAssistantSheet
+import com.example.ui.screens.GiveScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ManageScreen
+import com.example.ui.screens.PendingAdminScreen
+import com.example.ui.screens.ProgramsScreen
+import com.example.ui.theme.MasjidUmarTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+
+enum class MasjidTab(
+    val route: String,
+    val labelRes: Int,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector,
+    val testTag: String
+) {
+    HOME("home", R.string.nav_home, Icons.Rounded.Mosque, Icons.Outlined.Mosque, "nav_home_tab"),
+    FEED("feed", R.string.nav_feed, Icons.Rounded.DynamicFeed, Icons.Outlined.DynamicFeed, "nav_feed_tab"),
+    PROGRAMS("programs", R.string.nav_programs, Icons.Rounded.School, Icons.Outlined.School, "nav_programs_tab"),
+    BAITUL_MAL("baitul_mal", R.string.nav_baitul_mal, Icons.Rounded.VolunteerActivism, Icons.Outlined.VolunteerActivism, "nav_baitul_mal_tab"),
+    MANAGE("manage", R.string.nav_manage, Icons.Rounded.AdminPanelSettings, Icons.Outlined.AdminPanelSettings, "nav_manage_tab")
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Initialize Firebase App Check before Compose UI, ViewModels, or Firebase API calls.
+        configureAppCheck(this, intent)
+        NotificationHelper.ensureChannels(this)
+        enableEdgeToEdge()
+        setContent {
+            MasjidUmarTheme {
+                MasjidUmarApp()
+            }
+        }
+    }
+}
+
+@Composable
+fun MasjidUmarApp() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var requestedPortal by remember { mutableStateOf<LoginRolePortal?>(null) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+            if (auth.currentUser == null) {
+                requestedPortal = null
+            }
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    if (currentUser == null) {
+        AuthScreen(
+            onAuthSuccess = { portal ->
+                requestedPortal = portal
+                currentUser = Firebase.auth.currentUser
+            }
+        )
+    } else {
+        val uid = currentUser!!.uid
+        key(uid) {
+            AuthenticatedMasjidShell(
+                currentUserId = uid,
+                requestedPortal = requestedPortal,
+                onPortalNoticeConsumed = { requestedPortal = null },
+                onSignedOut = {
+                    requestedPortal = null
+                    currentUser = null
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedMasjidShell(
+    currentUserId: String,
+    requestedPortal: LoginRolePortal?,
+    onPortalNoticeConsumed: () -> Unit,
+    onSignedOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val repository = remember(context, currentUserId) { MasjidRepository(context) }
+    val viewModel: MasjidViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer { MasjidViewModel(repository, context.applicationContext) }
+        }
+    )
+
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val adminStatusChecked by viewModel.adminStatusChecked.collectAsStateWithLifecycle()
+    val myAdminRequestState by viewModel.myAdminRequestState.collectAsStateWithLifecycle()
+    var bypassAdminGate by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(MasjidTab.HOME) }
+    var showGeminiSheet by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(viewModel) {
+        viewModel.feedback.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(requestedPortal, viewModel.adminAccess, adminStatusChecked) {
+        if (requestedPortal == LoginRolePortal.ADMIN && adminStatusChecked && viewModel.adminAccess) {
+            onPortalNoticeConsumed()
+        } else if (requestedPortal == LoginRolePortal.MEMBER) {
+            onPortalNoticeConsumed()
+        }
+    }
+
+    val performSignOut: () -> Unit = {
+        signOutUser(
+            credentialManager = credentialManager,
+            scope = scope,
+            onSignOutComplete = onSignedOut
+        )
+    }
+
+    // If user chose Mosque Admin portal and is not yet approved in /admins/{uid}, show waiting / request screen
+    val showAdminApprovalGate = requestedPortal == LoginRolePortal.ADMIN &&
+        !viewModel.adminAccess &&
+        !bypassAdminGate
+
+    if (showAdminApprovalGate) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        ) { _ ->
+            PendingAdminScreen(
+                defaultName = viewModel.currentUserName,
+                userEmail = viewModel.currentUserEmail,
+                adminRequestState = myAdminRequestState,
+                isAdminApproved = viewModel.adminAccess,
+                onSubmitRequest = { name, role, note ->
+                    viewModel.submitAdminAccessRequest(name, role, note)
+                },
+                onEnterApprovedAdmin = {
+                    bypassAdminGate = true
+                    onPortalNoticeConsumed()
+                },
+                onContinueAsMember = {
+                    bypassAdminGate = true
+                    onPortalNoticeConsumed()
+                },
+                onSignOut = performSignOut
+            )
+        }
+        return
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            bottomBar = {
+                if (!useRail) {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 2.dp
+                    ) {
+                        MasjidTab.entries.forEach { tab ->
+                            val selected = selectedTab == tab
+                            NavigationBarItem(
+                                selected = selected,
+                                onClick = { selectedTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = { Text(stringResource(tab.labelRes), maxLines = 1) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                ),
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (useRail) {
+                    NavigationRail(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                    ) {
+                        MasjidTab.entries.forEach { tab ->
+                            val selected = selectedTab == tab
+                            NavigationRailItem(
+                                selected = selected,
+                                onClick = { selectedTab = tab },
+                                icon = {
+                                    Icon(
+                                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                        contentDescription = stringResource(tab.labelRes)
+                                    )
+                                },
+                                label = { Text(stringResource(tab.labelRes)) },
+                                modifier = Modifier.testTag(tab.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (!isOnline) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(MaterialTheme.colorScheme.errorContainer)
+                                .padding(horizontal = 16.dp, vertical = 6.dp)
+                                .testTag("offline_sync_banner"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "Offline mode — changes are saved locally and sync automatically when online",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("online_sync_indicator"),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .background(Color(0xFF0D6E4E), CircleShape)
+                            )
+                            Text(
+                                text = "  Live · Synced",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        Crossfade(targetState = selectedTab, label = "masjid_tab") { tab ->
+                            when (tab) {
+                                MasjidTab.HOME -> HomeScreen(
+                                    viewModel = viewModel,
+                                    onOpenGemini = { showGeminiSheet = true },
+                                    onOpenBaitulMal = { selectedTab = MasjidTab.BAITUL_MAL }
+                                )
+                                MasjidTab.FEED -> FeedScreen(
+                                    viewModel = viewModel,
+                                    onOpenGemini = { showGeminiSheet = true }
+                                )
+                                MasjidTab.PROGRAMS -> ProgramsScreen(viewModel = viewModel)
+                                MasjidTab.BAITUL_MAL -> GiveScreen(viewModel = viewModel)
+                                MasjidTab.MANAGE -> ManageScreen(
+                                    viewModel = viewModel,
+                                    onSignOut = performSignOut,
+                                    onOpenGemini = { showGeminiSheet = true }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showGeminiSheet) {
+        GeminiAssistantSheet(
+            viewModel = viewModel,
+            onDismiss = { showGeminiSheet = false }
+        )
+    }
+}

@@ -1,0 +1,648 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Core Helper Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'ibrahimfonyuy06@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Validation Blueprints ---
+    function isValidAdminRecord(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 80 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMemberProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+             data.role in ['MEMBER', 'VOLUNTEER', 'EDUCATOR', 'TREASURER', 'ADMIN'] &&
+             data.householdSize is int && data.householdSize >= 1 && data.householdSize <= 30 &&
+             (!('skills' in data) || (data.skills is string && data.skills.size() <= 200)) &&
+             (!('committee' in data) || (data.committee is string && data.committee.size() <= 80)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMemberPrivateInfo(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+             (!('address' in data) || (data.address is string && data.address.size() <= 240)) &&
+             (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 120)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAnnouncement(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 5 && data.body.size() <= 1500 &&
+             data.category in ['PRAYER', 'COMMUNITY', 'EDUCATION', 'EMERGENCY', 'GENERAL'] &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+             data.pinned is bool &&
+             data.visibility == 'PUBLIC' &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEvent(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             data.timeLabel is string && data.timeLabel.size() >= 3 && data.timeLabel.size() <= 40 &&
+             data.location is string && data.location.size() >= 2 && data.location.size() <= 120 &&
+             data.category in ['WORSHIP', 'YOUTH', 'FAMILY', 'LEARNING', 'SERVICE'] &&
+             data.capacity is int && data.capacity >= 1 && data.capacity <= 5000 &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidProgram(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.instructor is string && data.instructor.size() >= 2 && data.instructor.size() <= 80 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1000 &&
+             data.schedule is string && data.schedule.size() >= 3 && data.schedule.size() <= 100 &&
+             data.track in ['QURAN', 'TAJWEED', 'ARABIC', 'FIQH', 'SEERAH', 'YOUTH'] &&
+             data.level in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED', 'ALL_LEVELS'] &&
+             data.totalLessons is int && data.totalLessons >= 1 && data.totalLessons <= 200 &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidEnrollment(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.programId is string && data.programId.size() >= 1 && data.programId.size() <= 128 &&
+             data.programTitle is string && data.programTitle.size() >= 2 && data.programTitle.size() <= 120 &&
+             data.completedLessons is int && data.completedLessons >= 0 && data.completedLessons <= data.totalLessons &&
+             data.totalLessons is int && data.totalLessons >= 1 && data.totalLessons <= 200 &&
+             data.status in ['ACTIVE', 'COMPLETED', 'PAUSED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInitiative(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1000 &&
+             data.category in ['SUPPORT', 'YOUTH', 'SOCIAL', 'VOLUNTEER'] &&
+             data.schedule is string && data.schedule.size() >= 3 && data.schedule.size() <= 100 &&
+             data.coordinator is string && data.coordinator.size() >= 2 && data.coordinator.size() <= 80 &&
+             data.spotsAvailable is int && data.spotsAvailable >= 0 && data.spotsAvailable <= 2000 &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidRsvp(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+             data.targetTitle is string && data.targetTitle.size() >= 2 && data.targetTitle.size() <= 120 &&
+             data.kind in ['EVENT', 'INITIATIVE'] &&
+             data.attendees is int && data.attendees >= 1 && data.attendees <= 20 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidServiceRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.category in ['ZAKAT_AID', 'FAMILY', 'COUNSELING', 'NEW_MUSLIM', 'NIKAH', 'AQIQAH', 'OTHER'] &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 120 &&
+             data.details is string && data.details.size() >= 10 && data.details.size() <= 1500 &&
+             data.status in ['SUBMITTED', 'IN_REVIEW', 'RESOLVED'] &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.activityTitle is string && data.activityTitle.size() >= 3 && data.activityTitle.size() <= 120 &&
+             data.category in ['JUMUAH', 'HALAQA', 'QURAN_CLASS', 'VOLUNTEER', 'BOARD'] &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidInternalNotice(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 5 && data.body.size() <= 1500 &&
+             data.audience in ['ALL_MEMBERS', 'VOLUNTEERS', 'LEADERSHIP'] &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDonation(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 80 &&
+             data.fundType in ['GENERAL', 'ZAKAT_AL_MAL', 'ZAKAT_AL_FITR', 'ZAKAT', 'SADAQAH', 'WAQF', 'EDUCATION', 'COMMUNITY_CARE'] &&
+             data.amountCents is int && data.amountCents >= 100 && data.amountCents <= 100000000 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128)) &&
+             data.status in ['RECORDED', 'VERIFIED'] &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCampaign(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
+             data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+             data.fundType in ['GENERAL', 'ZAKAT_AL_MAL', 'ZAKAT_AL_FITR', 'SADAQAH', 'WAQF', 'COMMUNITY_CARE'] &&
+             data.goalCents is int && data.goalCents >= 100 && data.goalCents <= 1000000000 &&
+             data.raisedCents is int && data.raisedCents >= 0 && data.raisedCents <= 1000000000 &&
+             data.status in ['ACTIVE', 'CLOSED'] &&
+             data.deadlineLabel is string && data.deadlineLabel.size() >= 2 && data.deadlineLabel.size() <= 40 &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFinancialReport(data) {
+      return data.periodLabel is string && data.periodLabel.size() >= 3 && data.periodLabel.size() <= 60 &&
+             data.incomeCents is int && data.incomeCents >= 0 && data.incomeCents <= 1000000000 &&
+             data.expenseCents is int && data.expenseCents >= 0 && data.expenseCents <= 1000000000 &&
+             data.zakatDistributedCents is int && data.zakatDistributedCents >= 0 && data.zakatDistributedCents <= 1000000000 &&
+             data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1000 &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFeedPost(data) {
+      return data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+             data.authorRole in ['MEMBER', 'ADMIN'] &&
+             data.category in ['QURAN', 'HADITH', 'REMINDER', 'REFLECTION', 'COMMUNITY', 'EDUCATION'] &&
+             (!('title' in data) || (data.title is string && data.title.size() <= 120)) &&
+             data.content is string && data.content.size() >= 5 && data.content.size() <= 2000 &&
+             (!('mediaType' in data) || data.mediaType in ['NONE', 'IMAGE', 'YOUTUBE', 'VIDEO']) &&
+             (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 600)) &&
+             (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 200000)) &&
+             data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 1000000 &&
+             data.commentCount is int && data.commentCount >= 0 && data.commentCount <= 1000000 &&
+             data.shareCount is int && data.shareCount >= 0 && data.shareCount <= 1000000 &&
+             data.visibility == 'PUBLIC' &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFeedComment(data) {
+      return data.postId is string && data.postId.size() >= 1 && data.postId.size() <= 128 &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAcademyQuestion(data) {
+      return data.topic in ['QURAN', 'FIQH', 'SEERAH', 'ZAKAT', 'SCENARIO'] &&
+             data.questionType in ['MCQ', 'SCENARIO'] &&
+             data.prompt is string && data.prompt.size() >= 8 && data.prompt.size() <= 1000 &&
+             data.options is list && data.options.size() >= 2 && data.options.size() <= 4 &&
+             data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex < data.options.size() &&
+             data.explanation is string && data.explanation.size() >= 2 && data.explanation.size() <= 1000 &&
+             data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 120 &&
+             data.difficulty in ['BEGINNER', 'INTERMEDIATE', 'ADVANCED'] &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAcademyProgress(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.topic in ['QURAN', 'FIQH', 'SEERAH', 'ZAKAT', 'SCENARIO'] &&
+             data.answeredCount is int && data.answeredCount >= 0 && data.answeredCount <= 100000 &&
+             data.correctCount is int && data.correctCount >= 0 && data.correctCount <= data.answeredCount &&
+             data.xp is int && data.xp >= 0 && data.xp <= 10000000 &&
+             (!('lastSurahNumber' in data) || (data.lastSurahNumber is int && data.lastSurahNumber >= 1 && data.lastSurahNumber <= 114)) &&
+             (!('lastAyahNumber' in data) || (data.lastAyahNumber is int && data.lastAyahNumber >= 1 && data.lastAyahNumber <= 286)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuranBookmark(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114 &&
+             data.surahName is string && data.surahName.size() >= 1 && data.surahName.size() <= 80 &&
+             data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286 &&
+             data.updatedLabel is string && data.updatedLabel.size() >= 3 && data.updatedLabel.size() <= 40 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminAccessRequest(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+             data.requestedTitle is string && data.requestedTitle.size() >= 2 && data.requestedTitle.size() <= 80 &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 500)) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             (!('adminMessage' in data) || (data.adminMessage is string && data.adminMessage.size() <= 400)) &&
+             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Admin role registry
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminRecord(incoming()) &&
+                       incoming().uid == adminUid &&
+                       incoming().keys().hasAll(['uid', 'title', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'title', 'createdAt']);
+      allow update: if isValidId(adminUid) && isAdmin() && isValidAdminRecord(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title']);
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // 1b. Admin account approval queue (applicant submits & observes own doc; only admins review/approve)
+    match /adminRequests/{requestUid} {
+      allow get: if isValidId(requestUid) && (isOwner(requestUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(requestUid) && isOwner(requestUid) &&
+                       isValidAdminAccessRequest(incoming()) &&
+                       incoming().uid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['uid', 'displayName', 'email', 'requestedTitle', 'status', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['uid', 'displayName', 'email', 'requestedTitle', 'note', 'status', 'adminMessage', 'reviewedBy', 'dateLabel', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(requestUid) && isAdmin() &&
+                       isValidAdminAccessRequest(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminMessage', 'reviewedBy', 'updatedAt']);
+      allow delete: if isValidId(requestUid) && (isOwner(requestUid) || isAdmin());
+    }
+
+    // 2. Member profiles (non-PII) + private subcollections
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) && isOwner(userId) &&
+                       isValidMemberProfile(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       (incoming().role == 'MEMBER' || isAdmin()) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'role', 'householdSize', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'householdSize', 'skills', 'committee', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(userId) && isSignedIn() && isValidMemberProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isOwner(userId) && incoming().role == existing().role &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'householdSize', 'skills', 'committee', 'updatedAt'])) ||
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'householdSize', 'skills', 'committee', 'updatedAt']))
+                       );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) &&
+                         isValidMemberPrivateInfo(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'email', 'phone', 'address', 'emergencyContact', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(docId) && isOwner(userId) &&
+                         isValidMemberPrivateInfo(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'address', 'emergencyContact', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /enrollments/{enrollmentId} {
+        allow get: if isValidId(userId) && isValidId(enrollmentId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(enrollmentId) && isOwner(userId) &&
+                         isValidEnrollment(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'programId', 'programTitle', 'completedLessons', 'totalLessons', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'programId', 'programTitle', 'completedLessons', 'totalLessons', 'status', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(enrollmentId) && isOwner(userId) &&
+                         isValidEnrollment(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().programId == existing().programId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['completedLessons', 'status', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(enrollmentId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(userId) && isValidId(attendanceId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(attendanceId) && isOwner(userId) &&
+                         isValidAttendance(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'activityTitle', 'category', 'dateLabel', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'activityTitle', 'category', 'dateLabel', 'notes', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(attendanceId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /rsvps/{rsvpId} {
+        allow get: if isValidId(userId) && isValidId(rsvpId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(rsvpId) && isOwner(userId) &&
+                         isValidRsvp(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'targetId', 'targetTitle', 'kind', 'attendees', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'targetId', 'targetTitle', 'kind', 'attendees', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(rsvpId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /serviceRequests/{requestId} {
+        allow get: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(requestId) && isOwner(userId) &&
+                         isValidServiceRequest(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().status == 'SUBMITTED' &&
+                         incoming().keys().hasAll(['userId', 'category', 'subject', 'details', 'status', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'category', 'subject', 'details', 'status', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(requestId) && isSignedIn() &&
+                         isValidServiceRequest(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         (
+                           (isOwner(userId) && existing().status == 'SUBMITTED' && incoming().status == existing().status &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['subject', 'details', 'updatedAt'])) ||
+                           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+                         );
+        allow delete: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /academyProgress/{topicId} {
+        allow get: if isValidId(userId) && isValidId(topicId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(topicId) && isOwner(userId) &&
+                         isValidAcademyProgress(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'topic', 'answeredCount', 'correctCount', 'xp', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'topic', 'answeredCount', 'correctCount', 'xp', 'lastSurahNumber', 'lastAyahNumber', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(topicId) && isOwner(userId) &&
+                         isValidAcademyProgress(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['answeredCount', 'correctCount', 'xp', 'lastSurahNumber', 'lastAyahNumber', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(topicId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /quranBookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId) &&
+                         isValidQuranBookmark(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll(['userId', 'surahNumber', 'surahName', 'ayahNumber', 'updatedLabel', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'surahNumber', 'surahName', 'ayahNumber', 'updatedLabel', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId) &&
+                         isValidQuranBookmark(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['surahNumber', 'surahName', 'ayahNumber', 'updatedLabel', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Collection-group rule enabling Admin Command Dashboard realtime queue
+    match /{path=**}/serviceRequests/{requestId} {
+      allow list: if isAdmin();
+    }
+
+    // 3. Social Islamic Community Feed (All members can post, like, comment, share; Admin can moderate)
+    match /feedPosts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(postId) && isSignedIn() &&
+                       isValidFeedPost(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       (incoming().authorRole == 'MEMBER' || isAdmin()) &&
+                       incoming().likeCount == 0 &&
+                       incoming().commentCount == 0 &&
+                       incoming().shareCount == 0 &&
+                       incoming().keys().hasAll(['authorId', 'authorName', 'authorRole', 'category', 'content', 'likeCount', 'commentCount', 'shareCount', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['authorId', 'authorName', 'authorRole', 'category', 'title', 'content', 'mediaType', 'mediaUrl', 'imageBase64', 'likeCount', 'commentCount', 'shareCount', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(postId) && isSignedIn() && isValidFeedPost(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().visibility == existing().visibility &&
+                       (
+                         ((existing().authorId == request.auth.uid || isAdmin()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'content', 'category', 'updatedAt'])) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['likeCount', 'commentCount', 'shareCount', 'updatedAt'])
+                       );
+      allow delete: if isValidId(postId) && isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
+
+      match /likes/{userId} {
+        allow get: if isValidId(postId) && isValidId(userId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(postId) && isValidId(userId) && isOwner(userId) &&
+                         incoming().userId == request.auth.uid &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         incoming().keys().hasAll(['userId', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(userId) && isOwner(userId);
+      }
+
+      match /comments/{commentId} {
+        allow get: if isValidId(postId) && isValidId(commentId) && isSignedIn();
+        allow list: if isSignedIn();
+        allow create: if isValidId(postId) && isValidId(commentId) && isSignedIn() &&
+                         isValidFeedComment(incoming()) &&
+                         incoming().postId == postId &&
+                         incoming().authorId == request.auth.uid &&
+                         incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'text', 'dateLabel', 'createdAt']) &&
+                         incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'text', 'dateLabel', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(postId) && isValidId(commentId) && isSignedIn() &&
+                         (existing().authorId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 4. Official Mosque Broadcasts & Programs (Admin-managed only!)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(announcementId) && isAdmin() &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'body', 'category', 'authorId', 'authorName', 'pinned', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'body', 'category', 'authorId', 'authorName', 'pinned', 'visibility', 'dateLabel', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(announcementId) && isAdmin() &&
+                       isValidAnnouncement(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'pinned', 'dateLabel', 'updatedAt']);
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(eventId) && isAdmin() &&
+                       isValidEvent(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(eventId) && isAdmin() &&
+                       isValidEvent(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'dateLabel', 'timeLabel', 'location', 'category', 'capacity', 'updatedAt']);
+      allow delete: if isValidId(eventId) && isAdmin();
+    }
+
+    match /programs/{programId} {
+      allow get: if isValidId(programId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(programId) && isAdmin() &&
+                       isValidProgram(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(programId) && isAdmin() &&
+                       isValidProgram(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructor', 'summary', 'schedule', 'track', 'level', 'totalLessons', 'updatedAt']);
+      allow delete: if isValidId(programId) && isAdmin();
+    }
+
+    match /initiatives/{initiativeId} {
+      allow get: if isValidId(initiativeId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(initiativeId) && isAdmin() &&
+                       isValidInitiative(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'summary', 'category', 'schedule', 'coordinator', 'spotsAvailable', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'summary', 'category', 'schedule', 'coordinator', 'spotsAvailable', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(initiativeId) && isAdmin() &&
+                       isValidInitiative(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'summary', 'category', 'schedule', 'coordinator', 'spotsAvailable', 'updatedAt']);
+      allow delete: if isValidId(initiativeId) && isAdmin();
+    }
+
+    match /internalNotices/{noticeId} {
+      allow get: if isValidId(noticeId) && isSignedIn() && (existing().audience == 'ALL_MEMBERS' || isAdmin());
+      allow list: if isSignedIn() && (resource.data.audience == 'ALL_MEMBERS' || isAdmin());
+      allow create: if isValidId(noticeId) && isAdmin() &&
+                       isValidInternalNotice(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'body', 'audience', 'authorId', 'authorName', 'dateLabel', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'body', 'audience', 'authorId', 'authorName', 'dateLabel', 'createdAt']);
+      allow update: if false;
+      allow delete: if isValidId(noticeId) && isAdmin();
+    }
+
+    // 5. Baitul Mal Campaigns (Admin-launched only; members can contribute & increment raisedCents)
+    match /campaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(campaignId) && isAdmin() &&
+                       isValidCampaign(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(campaignId) && isSignedIn() && isValidCampaign(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().visibility == existing().visibility &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'updatedAt'])) ||
+                         (existing().status == 'ACTIVE' && incoming().raisedCents >= existing().raisedCents &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['raisedCents', 'updatedAt']))
+                       );
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
+    // 6. Financial records — strictly user-isolated donations & published transparency reports
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(donationId) && isSignedIn() &&
+                       isValidDonation(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'RECORDED' &&
+                       incoming().keys().hasAll(['userId', 'donorName', 'fundType', 'amountCents', 'status', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'donorName', 'fundType', 'amountCents', 'note', 'campaignId', 'status', 'dateLabel', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(donationId) && isAdmin() &&
+                       isValidDonation(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().amountCents == existing().amountCents &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+      allow delete: if isValidId(donationId) && isAdmin();
+    }
+
+    match /financialReports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(reportId) && isAdmin() &&
+                       isValidFinancialReport(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['periodLabel', 'incomeCents', 'expenseCents', 'zakatDistributedCents', 'summary', 'visibility', 'authorId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['periodLabel', 'incomeCents', 'expenseCents', 'zakatDistributedCents', 'summary', 'visibility', 'authorId', 'createdAt']);
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+    // 7. Islamic Academy Live Questions (Admin-published, readable by all members)
+    match /academyQuestions/{questionId} {
+      allow get: if isValidId(questionId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(questionId) && isAdmin() &&
+                       isValidAcademyQuestion(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'visibility', 'authorId', 'createdAt']) &&
+                       incoming().keys().hasOnly(['topic', 'questionType', 'prompt', 'options', 'correctIndex', 'explanation', 'reference', 'difficulty', 'visibility', 'authorId', 'createdAt']);
+      allow update: if isValidId(questionId) && isAdmin() && isValidAcademyQuestion(incoming());
+      allow delete: if isValidId(questionId) && isAdmin();
+    }
+  }
+}
