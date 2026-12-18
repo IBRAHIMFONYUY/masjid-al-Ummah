@@ -208,18 +208,47 @@
       },
       "required": ["title", "body", "audience", "authorId", "authorName", "dateLabel", "createdAt"]
     },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Admin-configured mosque payment accounts, USSD codes, currency, and Nisab benchmark.",
+      "type": "object",
+      "properties": {
+        "currencyCode": { "type": "string", "enum": ["XAF", "USD"] },
+        "mtnMomoName": { "type": "string" },
+        "mtnMomoNumber": { "type": "string" },
+        "mtnUssdCode": { "type": "string" },
+        "orangeMoneyName": { "type": "string" },
+        "orangeMoneyNumber": { "type": "string" },
+        "orangeUssdCode": { "type": "string" },
+        "bankName": { "type": "string" },
+        "bankAccountName": { "type": "string" },
+        "bankAccountNumber": { "type": "string" },
+        "bankNotes": { "type": "string" },
+        "instructions": { "type": "string" },
+        "nisabAmount": { "type": "integer" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["currencyCode", "nisabAmount", "updatedBy", "updatedAt"]
+    },
     "DonationRecord": {
       "title": "DonationRecord",
-      "description": "Private member donation or Zakat record strictly isolated to owner or admin.",
+      "description": "Private member donation or Zakat record with pasted USSD receipt message awaiting admin verification.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
         "donorName": { "type": "string" },
         "fundType": { "type": "string", "enum": ["GENERAL", "ZAKAT_AL_MAL", "ZAKAT_AL_FITR", "ZAKAT", "SADAQAH", "WAQF", "EDUCATION", "COMMUNITY_CARE"] },
         "amountCents": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["XAF", "USD"] },
+        "paymentMethod": { "type": "string", "enum": ["MTN_MOMO", "ORANGE_MONEY", "BANK_TRANSFER", "CASH", "OTHER"] },
+        "receiptMessage": { "type": "string" },
+        "transactionRef": { "type": "string" },
+        "reviewNote": { "type": "string" },
+        "reviewedBy": { "type": "string" },
         "note": { "type": "string" },
         "campaignId": { "type": "string" },
-        "status": { "type": "string", "enum": ["RECORDED", "VERIFIED"] },
+        "status": { "type": "string", "enum": ["PENDING_REVIEW", "RECORDED", "VERIFIED", "REJECTED"] },
         "dateLabel": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -236,6 +265,7 @@
         "fundType": { "type": "string", "enum": ["GENERAL", "ZAKAT_AL_MAL", "ZAKAT_AL_FITR", "SADAQAH", "WAQF", "COMMUNITY_CARE"] },
         "goalCents": { "type": "integer" },
         "raisedCents": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["XAF", "USD"] },
         "status": { "type": "string", "enum": ["ACTIVE", "CLOSED"] },
         "deadlineLabel": { "type": "string" },
         "visibility": { "type": "string", "enum": ["PUBLIC"] },
@@ -302,6 +332,7 @@
         "incomeCents": { "type": "integer" },
         "expenseCents": { "type": "integer" },
         "zakatDistributedCents": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["XAF", "USD"] },
         "summary": { "type": "string" },
         "visibility": { "type": "string", "enum": ["PUBLIC"] },
         "authorId": { "type": "string" },
@@ -378,7 +409,8 @@
     "/initiatives/{initiativeId}": { "schema": "CommunityInitiative", "description": "Community service initiatives" },
     "/internalNotices/{noticeId}": { "schema": "InternalNotice", "description": "Internal communication notices" },
     "/campaigns/{campaignId}": { "schema": "BaitulMalCampaign", "description": "Admin-launched Baitul Mal campaigns" },
-    "/donations/{donationId}": { "schema": "DonationRecord", "description": "Private member donation and Zakat records" },
+    "/settings/paymentConfig": { "schema": "PaymentSettings", "description": "Admin-configured payment accounts, USSD codes, currency & Nisab" },
+    "/donations/{donationId}": { "schema": "DonationRecord", "description": "Private member donation and Zakat receipt review records" },
     "/financialReports/{reportId}": { "schema": "FinancialReport", "description": "Published financial transparency reports" }
   }
 }

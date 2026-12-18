@@ -47,9 +47,13 @@ data class ResourceMaterial(
 
 object MosqueInfoData {
     val communityLeaderName = "Ameer Alhadji Joro Tume Mobtaru Fonyuy"
+    val plusCode = "XG7Q+5J3"
+    val phoneNumber = "+237 6 78 17 80 63"
+    val emailAddress = "info@almidrar.com"
+    val facebookSearchUrl = "https://www.facebook.com/search/top?q=Masjid%20Al-Ummah%20Nkozoa%20Yaounde"
 
     val historySummary =
-        "Masjidul Umar stands as a welcoming sanctuary of worship, Qur'anic literacy, and mutual care led by $communityLeaderName. Our mosque serves men, women, children, and families through daily congregational prayers, Madarassatu L-Ummah education, ceremonies, and the Baitul Mal relief fund."
+        "Masjidul Umar in the Nkozoa Lac area of Yaoundé (Plus Code: $plusCode) stands as a welcoming sanctuary of worship, Qur'anic literacy, and mutual care led by $communityLeaderName. Open 24 hours daily, our mosque serves men, women, children, and families through daily congregational prayers, Madarassatu L-Ummah education, ceremonies, and the Baitul Mal relief fund."
 
     val missionStatement =
         "To preserve authentic Islamic knowledge, nurture strong families, and serve neighbors in need with dignity, justice, and transparent stewardship."
@@ -58,9 +62,10 @@ object MosqueInfoData {
         "A united, peaceful Muslim community where worship, lifelong education, and Baitul Mal social welfare flourish under principled leadership."
 
     val environmentHighlights = listOf(
-        "Separate, dedicated prayer halls for men and women with a welcoming setting for children and families.",
-        "On-site restroom facilities and a calm, clean, conducive environment for worship and reflection.",
-        "Peak attendance during evening prayers (Maghrib & Isha) throughout the week and Friday afternoon Jumu'ah."
+        "Open 24 hours daily in the Nkozoa Lac area, Yaoundé (Google Maps Plus Code: XG7Q+5J3).",
+        "Separate, dedicated prayer halls for men and women, welcoming children and families.",
+        "On-site restroom facilities in a calm, clean, conducive setting for worship.",
+        "Busiest during Maghrib, Isha, and Friday Jumu'ah · Typically quietest on Wednesday mornings."
     )
 
     val prayerSchedule = listOf(

@@ -292,21 +292,23 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         title: String,
         description: String,
         fundType: FundType,
-        goalDollars: Double,
+        goalAmount: Double,
+        currency: String,
         deadlineLabel: String
     ): Result<Unit> {
         var path = "campaigns"
         return try {
             val uid = requireUserId()
-            val goalCents = (goalDollars * 100.0).toLong()
+            val goalCents = (goalAmount * 100.0).toLong()
             require(title.trim().length in 3..120) { "Campaign title must be 3–120 characters." }
             require(description.trim().length in 5..1000) { "Description must be 5–1000 characters." }
-            require(goalCents in 100L..1000000000L) { "Goal must be between $1 and $10,000,000." }
+            require(goalCents in 100L..100000000000L) { "Please enter a valid goal amount." }
 
             val normalizedFund = when (fundType) {
                 FundType.EDUCATION -> "COMMUNITY_CARE"
                 else -> fundType.name
             }
+            val safeCurrency = if (currency.equals("USD", ignoreCase = true)) "USD" else "XAF"
 
             val docRef = db.collection("campaigns").document()
             path = docRef.path
@@ -317,6 +319,7 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                     "fundType" to normalizedFund,
                     "goalCents" to goalCents,
                     "raisedCents" to 0L,
+                    "currency" to safeCurrency,
                     "status" to "ACTIVE",
                     "deadlineLabel" to deadlineLabel.trim().take(40).ifEmpty { "Ongoing" },
                     "visibility" to "PUBLIC",
@@ -330,6 +333,58 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Payment Settings (Admin-configured Accounts & USSD Instructions) ---
+
+    fun observePaymentSettings(): Flow<PaymentSettings> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("settings").document("paymentConfig")
+                .snapshots()
+                .map { snap ->
+                    if (snap.exists()) {
+                        snap.toObject(PaymentSettings::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                            ?: PaymentSettings()
+                    } else {
+                        PaymentSettings()
+                    }
+                }
+                .logAndRethrow(uid, OperationType.GET, "settings/paymentConfig")
+        )
+    }
+
+    suspend fun savePaymentSettings(settings: PaymentSettings): Result<Unit> {
+        val path = "settings/paymentConfig"
+        return try {
+            val uid = requireUserId()
+            val safeCurrency = if (settings.currencyCode.equals("USD", ignoreCase = true)) "USD" else "XAF"
+            val safeNisab = settings.nisabAmount.coerceIn(100L, 1_000_000_000L)
+            val payload = mapOf<String, Any?>(
+                "currencyCode" to safeCurrency,
+                "mtnMomoName" to settings.mtnMomoName.trim().take(80).ifEmpty { null },
+                "mtnMomoNumber" to settings.mtnMomoNumber.trim().take(40).ifEmpty { null },
+                "mtnUssdCode" to settings.mtnUssdCode.trim().take(60).ifEmpty { null },
+                "orangeMoneyName" to settings.orangeMoneyName.trim().take(80).ifEmpty { null },
+                "orangeMoneyNumber" to settings.orangeMoneyNumber.trim().take(40).ifEmpty { null },
+                "orangeUssdCode" to settings.orangeUssdCode.trim().take(60).ifEmpty { null },
+                "bankName" to settings.bankName.trim().take(80).ifEmpty { null },
+                "bankAccountName" to settings.bankAccountName.trim().take(80).ifEmpty { null },
+                "bankAccountNumber" to settings.bankAccountNumber.trim().take(80).ifEmpty { null },
+                "bankNotes" to settings.bankNotes.trim().take(300).ifEmpty { null },
+                "instructions" to settings.instructions.trim().take(600).ifEmpty { null },
+                "nisabAmount" to safeNisab,
+                "updatedBy" to uid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            ).filterValues { it != null }
+            db.collection("settings").document("paymentConfig").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }
@@ -981,16 +1036,24 @@ class MasjidRepository(private val db: FirebaseFirestore) {
     suspend fun recordDonation(
         donorName: String,
         fundType: FundType,
-        amountDollars: Double,
+        amount: Double,
+        currency: String,
+        paymentMethod: PaymentMethod,
+        receiptMessage: String,
+        transactionRef: String,
         note: String,
         campaignId: String? = null
     ): Result<Unit> {
         var path = "donations"
         return try {
             val uid = requireUserId()
-            val amountCents = (amountDollars * 100.0).toLong()
+            val amountCents = (amount * 100.0).toLong()
+            val safeCurrency = if (currency.equals("USD", ignoreCase = true)) "USD" else "XAF"
             require(donorName.trim().length in 2..80) { "Please enter a donor name (2–80 characters)." }
-            require(amountCents in 100L..100000000L) { "Amount must be between $1 and $1,000,000." }
+            require(amountCents in 100L..100000000000L) { "Please enter a valid contribution amount." }
+
+            val cleanReceipt = receiptMessage.trim().take(1000)
+            require(cleanReceipt.length >= 6) { "Please paste your USSD/SMS payment receipt message for verification." }
 
             val docRef = db.collection("donations").document()
             path = docRef.path
@@ -999,25 +1062,18 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                 "donorName" to donorName.trim(),
                 "fundType" to fundType.name,
                 "amountCents" to amountCents,
+                "currency" to safeCurrency,
+                "paymentMethod" to paymentMethod.name,
+                "receiptMessage" to cleanReceipt,
+                "transactionRef" to transactionRef.trim().take(120).ifEmpty { null },
                 "note" to note.trim().take(300).ifEmpty { null },
                 "campaignId" to campaignId?.takeIf { it.isNotBlank() }?.take(128),
-                "status" to "RECORDED",
+                "status" to "PENDING_REVIEW",
                 "dateLabel" to todayLabel(),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
             docRef.set(payload).await()
-
-            if (!campaignId.isNullOrBlank()) {
-                path = "campaigns/$campaignId"
-                db.collection("campaigns").document(campaignId)
-                    .update(
-                        mapOf(
-                            "raisedCents" to FieldValue.increment(amountCents),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    ).await()
-            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1027,11 +1083,76 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun verifyDonation(
+        donation: DonationRecord,
+        reviewNote: String
+    ): Result<Unit> {
+        var path = "donations/${donation.id}"
+        return try {
+            val reviewerUid = requireUserId()
+            val donationRef = db.collection("donations").document(donation.id)
+            donationRef.update(
+                mapOf(
+                    "status" to "VERIFIED",
+                    "reviewNote" to reviewNote.trim().take(400).ifEmpty { "Payment verified. JazakAllah Khair!" },
+                    "reviewedBy" to reviewerUid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            // Credit linked Baitul Mal campaign only once verified (avoid double-counting already verified records)
+            if (donation.campaignId.isNotBlank() && donation.status != "VERIFIED") {
+                path = "campaigns/${donation.campaignId}"
+                runCatching {
+                    db.collection("campaigns").document(donation.campaignId)
+                        .update(
+                            mapOf(
+                                "raisedCents" to FieldValue.increment(donation.amountCents),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectDonation(
+        donation: DonationRecord,
+        reviewNote: String
+    ): Result<Unit> {
+        val path = "donations/${donation.id}"
+        return try {
+            val reviewerUid = requireUserId()
+            db.collection("donations").document(donation.id)
+                .update(
+                    mapOf(
+                        "status" to "REJECTED",
+                        "reviewNote" to reviewNote.trim().take(400).ifEmpty { "Receipt could not be verified. Please double-check the SMS message or contact Baitul Mal." },
+                        "reviewedBy" to reviewerUid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun publishFinancialReport(
         periodLabel: String,
-        incomeDollars: Double,
-        expenseDollars: Double,
-        zakatDollars: Double,
+        incomeAmount: Double,
+        expenseAmount: Double,
+        zakatAmount: Double,
+        currency: String,
         summary: String
     ): Result<Unit> {
         var path = "financialReports"
@@ -1039,15 +1160,17 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             require(periodLabel.trim().length in 3..60) { "Period label must be 3–60 characters." }
             require(summary.trim().length in 5..1000) { "Summary must be 5–1000 characters." }
+            val safeCurrency = if (currency.equals("USD", ignoreCase = true)) "USD" else "XAF"
 
             val docRef = db.collection("financialReports").document()
             path = docRef.path
             docRef.set(
                 mapOf(
                     "periodLabel" to periodLabel.trim(),
-                    "incomeCents" to (incomeDollars * 100.0).toLong().coerceAtLeast(0L),
-                    "expenseCents" to (expenseDollars * 100.0).toLong().coerceAtLeast(0L),
-                    "zakatDistributedCents" to (zakatDollars * 100.0).toLong().coerceAtLeast(0L),
+                    "incomeCents" to (incomeAmount * 100.0).toLong().coerceAtLeast(0L),
+                    "expenseCents" to (expenseAmount * 100.0).toLong().coerceAtLeast(0L),
+                    "zakatDistributedCents" to (zakatAmount * 100.0).toLong().coerceAtLeast(0L),
+                    "currency" to safeCurrency,
                     "summary" to summary.trim(),
                     "visibility" to "PUBLIC",
                     "authorId" to uid,
@@ -1227,7 +1350,16 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                 .snapshots()
                 .map { snap ->
                     snap.toObjects(DonationRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                        .sortedWith(
+                            compareBy<DonationRecord> {
+                                when (it.status) {
+                                    "PENDING_REVIEW" -> 0
+                                    "RECORDED" -> 1
+                                    "VERIFIED" -> 2
+                                    else -> 3
+                                }
+                            }.thenByDescending { it.createdAt?.seconds ?: 0L }
+                        )
                 }
                 .logAndRethrow(uid, OperationType.LIST, "donations")
         )

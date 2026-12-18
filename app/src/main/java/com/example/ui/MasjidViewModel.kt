@@ -44,6 +44,8 @@ import com.example.data.NetworkMonitor
 import com.example.data.NextPrayerCountdown
 import com.example.data.NoticeAudience
 import com.example.data.NotificationHelper
+import com.example.data.PaymentMethod
+import com.example.data.PaymentSettings
 import com.example.data.PrayerTimesService
 import com.example.data.QuranApiService
 import com.example.data.QuranBookmark
@@ -149,6 +151,8 @@ class MasjidViewModel(
     private var seenCampaigns: MutableSet<String>? = null
     private var seenPosts: MutableSet<String>? = null
     private var seenAdminRequests: MutableSet<String>? = null
+    private var seenPendingDonations: MutableSet<String>? = null
+    private var myDonationStatuses: MutableMap<String, String>? = null
     private var lastObservedMyRequestStatus: String? = null
     private var hasObservedInitialMyRequest: Boolean = false
 
@@ -247,6 +251,15 @@ class MasjidViewModel(
 
     val donationsState: StateFlow<UiState<List<DonationRecord>>> =
         repository.observeMyDonations().asUiState("Failed to load giving records.")
+
+    val paymentSettingsState: StateFlow<PaymentSettings> =
+        repository.observePaymentSettings()
+            .catch { emit(PaymentSettings()) }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000L),
+                initialValue = PaymentSettings()
+            )
 
     init {
         startAdminApprovalWatcher()
@@ -457,6 +470,62 @@ class MasjidViewModel(
                     }
                 }
         }
+
+        // Notify donors in real time when admin verifies or declines their pasted receipt
+        viewModelScope.launch {
+            repository.observeMyDonations()
+                .catch { }
+                .collect { items ->
+                    val prev = myDonationStatuses
+                    val nextMap = items.associate { it.id to it.status }.toMutableMap()
+                    if (prev != null) {
+                        items.forEach { d ->
+                            val old = prev[d.id]
+                            if (old != null && old != d.status && (d.status == "VERIFIED" || d.status == "REJECTED")) {
+                                val title = if (d.status == "VERIFIED") "Donation Verified!" else "Receipt Review Update"
+                                val body = d.reviewNote.ifBlank {
+                                    if (d.status == "VERIFIED") "Your contribution has been verified. JazakAllah Khair!"
+                                    else "Please check your pasted receipt message and resubmit."
+                                }
+                                _feedback.tryEmit("$title $body")
+                                NotificationHelper.showNotification(
+                                    ctx,
+                                    NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                    8000 + d.id.hashCode().and(0x03FF),
+                                    title,
+                                    body
+                                )
+                            }
+                        }
+                    }
+                    myDonationStatuses = nextMap
+                }
+        }
+
+        // Notify admins in real time when a member submits a new payment receipt
+        viewModelScope.launch {
+            adminAccessFlow.flatMapLatest { isAdmin ->
+                if (isAdmin) repository.observeAllDonationsForAdmin() else flowOf(emptyList())
+            }.catch { }.collect { list ->
+                val pending = list.filter { it.status == "PENDING_REVIEW" }
+                val currentIds = pending.map { it.id }.toMutableSet()
+                val seen = seenPendingDonations
+                if (seen == null) {
+                    if (adminAccess) seenPendingDonations = currentIds
+                } else {
+                    pending.firstOrNull { it.id !in seen }?.let { newest ->
+                        NotificationHelper.showNotification(
+                            ctx,
+                            NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                            8500 + newest.id.hashCode().and(0x03FF),
+                            "New Donation Receipt Submitted",
+                            "${newest.donorName} sent a ${PaymentMethod.safeValueOf(newest.paymentMethod).shortLabel} receipt for review."
+                        )
+                    }
+                    seen.addAll(currentIds)
+                }
+            }
+        }
     }
 
     fun refreshPrayerTimes(city: String? = null, country: String? = null) {
@@ -641,11 +710,17 @@ class MasjidViewModel(
         title: String,
         description: String,
         fundType: FundType,
-        goalDollars: Double,
+        goalAmount: Double,
+        currency: String,
         deadlineLabel: String
     ) = launchMutation("Baitul Mal campaign launched live.") {
-        repository.launchCampaign(title, description, fundType, goalDollars, deadlineLabel)
+        repository.launchCampaign(title, description, fundType, goalAmount, currency, deadlineLabel)
     }
+
+    fun savePaymentSettings(settings: PaymentSettings) =
+        launchMutation("Payment account instructions updated live!") {
+            repository.savePaymentSettings(settings)
+        }
 
     // --- Admin Service Request Management ---
 
@@ -750,21 +825,38 @@ class MasjidViewModel(
     fun recordDonation(
         donorName: String,
         fundType: FundType,
-        amountDollars: Double,
+        amount: Double,
+        currency: String,
+        paymentMethod: PaymentMethod,
+        receiptMessage: String,
+        transactionRef: String,
         note: String,
         campaignId: String? = null
-    ) = launchMutation("Contribution recorded. JazakAllah Khair!") {
-        repository.recordDonation(donorName, fundType, amountDollars, note, campaignId)
+    ) = launchMutation("Receipt submitted for Admin verification! JazakAllah Khair.") {
+        repository.recordDonation(
+            donorName, fundType, amount, currency, paymentMethod, receiptMessage, transactionRef, note, campaignId
+        )
     }
+
+    fun verifyDonation(donation: DonationRecord, reviewNote: String) =
+        launchMutation("Verified ${donation.donorName}'s contribution & updated dashboard!") {
+            repository.verifyDonation(donation, reviewNote)
+        }
+
+    fun rejectDonation(donation: DonationRecord, reviewNote: String) =
+        launchMutation("Updated review status for ${donation.donorName}.") {
+            repository.rejectDonation(donation, reviewNote)
+        }
 
     fun publishFinancialReport(
         periodLabel: String,
-        incomeDollars: Double,
-        expenseDollars: Double,
-        zakatDollars: Double,
+        incomeAmount: Double,
+        expenseAmount: Double,
+        zakatAmount: Double,
+        currency: String,
         summary: String
     ) = launchMutation("Financial report published.") {
-        repository.publishFinancialReport(periodLabel, incomeDollars, expenseDollars, zakatDollars, summary)
+        repository.publishFinancialReport(periodLabel, incomeAmount, expenseAmount, zakatAmount, currency, summary)
     }
 
     // --- Admin Account Approval Actions ---

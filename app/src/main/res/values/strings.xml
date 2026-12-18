@@ -12,9 +12,11 @@
     <string name="auth_welcome_title">Masjidul Umar</string>
     <string name="auth_welcome_subtitle">Guided by Ameer Alhadji Joro Tume Mobtaru Fonyuy — a unified hub for prayer, Islamic knowledge, ceremonies, and Baitul Mal stewardship.</string>
     <string name="masjid_leader_name">Ameer Alhadji Joro Tume Mobtaru Fonyuy</string>
-    <string name="masjid_address">Masjidul Umar · Men &amp; Women Prayer Halls</string>
-    <string name="masjid_phone">Contact via Community Desk</string>
-    <string name="masjid_email">office@masjidumar.org</string>
-    <string name="masjid_hours">Open for all 5 daily prayers · Peak: Maghrib, Isha &amp; Jumu\'ah</string>
+    <string name="masjid_address">Nkozoa Lac area, Yaoundé, Cameroon (Plus Code: XG7Q+5J3)</string>
+    <string name="masjid_plus_code">XG7Q+5J3</string>
+    <string name="masjid_phone">+237 6 78 17 80 63</string>
+    <string name="masjid_email">info@almidrar.com</string>
+    <string name="masjid_social">Masjid Al-Ummah Facebook Page</string>
+    <string name="masjid_hours">Open 24 hours daily · Peak: Maghrib, Isha &amp; Jumu\'ah · Quietest: Wed mornings</string>
     <string name="error_generic">Something went wrong. Please try again.</string>
 </resources>

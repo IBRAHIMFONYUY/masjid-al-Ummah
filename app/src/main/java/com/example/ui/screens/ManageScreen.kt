@@ -84,15 +84,18 @@ import com.example.data.MemberRole
 import com.example.data.MosqueInfoData
 import com.example.data.NoticeAudience
 import com.example.data.NotificationHelper
+import com.example.data.PaymentMethod
+import com.example.data.PaymentSettings
 import com.example.data.ServiceRequest
 import com.example.data.ServiceRequestCategory
 import com.example.data.UiState
 import com.example.ui.MasjidViewModel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoBadge
+import com.example.ui.components.PaymentSettingsDialog
 import com.example.ui.components.SectionHeader
-import java.text.NumberFormat
-import java.util.Locale
+import com.example.ui.components.formatMoneyFromCents
+import androidx.compose.ui.text.font.FontFamily
 
 @Composable
 fun ManageScreen(
@@ -115,6 +118,7 @@ fun ManageScreen(
     val academyQuestionsState by viewModel.academyQuestionsState.collectAsStateWithLifecycle()
     val prayerAlertsEnabled by viewModel.prayerAlertsEnabled.collectAsStateWithLifecycle()
     val feedAlertsEnabled by viewModel.feedAlertsEnabled.collectAsStateWithLifecycle()
+    val paymentSettings by viewModel.paymentSettingsState.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val privateInfo = (privateState as? UiState.Success)?.data
@@ -123,7 +127,9 @@ fun ManageScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showAttendanceDialog by remember { mutableStateOf(false) }
     var showNoticeDialog by remember { mutableStateOf(false) }
+    var showPaymentSettingsDialog by remember { mutableStateOf(false) }
     var approveTargetRequest by remember { mutableStateOf<AdminAccessRequest?>(null) }
+    var reviewDonationTarget by remember { mutableStateOf<Pair<DonationRecord, Boolean>?>(null) }
     var pendingNotificationAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -490,14 +496,17 @@ fun ManageScreen(
                 val campaignsList = (campaignsState as? UiState.Success)?.data ?: emptyList()
                 val academyList = (academyQuestionsState as? UiState.Success)?.data ?: emptyList()
 
-                val totalRaisedCents = donationsList.sumOf { it.amountCents }
+                val verifiedRaisedCents = donationsList
+                    .filter { it.status == "VERIFIED" || it.status == "RECORDED" }
+                    .sumOf { it.amountCents }
+                val pendingReceiptsCount = donationsList.count { it.status == "PENDING_REVIEW" }
                 val activeCampaignsCount = campaignsList.count { it.status == "ACTIVE" }
                 val pendingRequestsCount = requestsList.count { it.status != "RESOLVED" }
 
                 item {
                     SectionHeader(
                         title = "Realtime Admin Dashboard",
-                        subtitle = "Live Firestore metrics across all members & funds"
+                        subtitle = "Live Firestore metrics across all members & verified funds"
                     )
                 }
 
@@ -505,10 +514,20 @@ fun ManageScreen(
                     AdminCommandKpiGrid(
                         membersCount = membersList.size,
                         postsCount = postsList.size,
-                        totalDonationsCents = totalRaisedCents,
+                        verifiedDonationsCents = verifiedRaisedCents,
+                        currencyCode = paymentSettings.currencyCode.ifBlank { "XAF" },
+                        pendingReceiptsCount = pendingReceiptsCount,
                         activeCampaignsCount = activeCampaignsCount,
                         pendingRequestsCount = pendingRequestsCount,
                         academyQuestionsCount = academyList.size
+                    )
+                }
+
+                // Payment Accounts & USSD Instructions Configuration Card
+                item {
+                    AdminPaymentConfigCard(
+                        settings = paymentSettings,
+                        onConfigure = { showPaymentSettingsDialog = true }
                     )
                 }
 
@@ -555,11 +574,12 @@ fun ManageScreen(
                     }
                 }
 
-                // Live All-Donations Ledger
+                // Live All-Donations Receipt Review Queue
                 item {
+                    val pendingReceipts = ((allDonationsState as? UiState.Success)?.data ?: emptyList()).count { it.status == "PENDING_REVIEW" }
                     SectionHeader(
-                        title = "Live Donations Ledger",
-                        subtitle = "Latest verified contributions across Baitul Mal"
+                        title = "Donations & Receipt Review",
+                        subtitle = if (pendingReceipts > 0) "$pendingReceipts pasted SMS receipt(s) awaiting review" else "Review USSD receipts to verify & update totals"
                     )
                 }
                 when (val dState = allDonationsState) {
@@ -576,13 +596,17 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.Payments,
-                                    title = "No contributions recorded yet",
-                                    message = "Community Zakat, Sadaqah, and campaign donations appear live here."
+                                    title = "No contributions submitted yet",
+                                    message = "When members pay and paste their USSD/SMS receipt, it appears here live for review."
                                 )
                             }
                         } else {
-                            items(dState.data.take(8), key = { "adm_don_${it.id}" }) { donation ->
-                                AdminDonationLedgerRow(donation)
+                            items(dState.data.take(15), key = { "adm_don_${it.id}" }) { donation ->
+                                AdminDonationLedgerRow(
+                                    donation = donation,
+                                    onVerify = { reviewDonationTarget = donation to true },
+                                    onReject = { reviewDonationTarget = donation to false }
+                                )
                             }
                         }
                     }
@@ -721,6 +745,33 @@ fun ManageScreen(
             onConfirm = { message ->
                 viewModel.approveAdminRequest(applicant, message)
                 approveTargetRequest = null
+            }
+        )
+    }
+
+    if (showPaymentSettingsDialog) {
+        PaymentSettingsDialog(
+            initial = paymentSettings,
+            onDismiss = { showPaymentSettingsDialog = false },
+            onSave = { updated ->
+                viewModel.savePaymentSettings(updated)
+                showPaymentSettingsDialog = false
+            }
+        )
+    }
+
+    reviewDonationTarget?.let { (donation, isApprove) ->
+        ReviewDonationReceiptDialog(
+            donation = donation,
+            isApprove = isApprove,
+            onDismiss = { reviewDonationTarget = null },
+            onConfirm = { note ->
+                if (isApprove) {
+                    viewModel.verifyDonation(donation, note)
+                } else {
+                    viewModel.rejectDonation(donation, note)
+                }
+                reviewDonationTarget = null
             }
         )
     }
@@ -1066,13 +1117,15 @@ private fun NotificationPreferencesCard(
 private fun AdminCommandKpiGrid(
     membersCount: Int,
     postsCount: Int,
-    totalDonationsCents: Long,
+    verifiedDonationsCents: Long,
+    currencyCode: String,
+    pendingReceiptsCount: Int,
     activeCampaignsCount: Int,
     pendingRequestsCount: Int,
     academyQuestionsCount: Int
 ) {
-    val currency = remember(totalDonationsCents) {
-        NumberFormat.getCurrencyInstance(Locale.US).format(totalDonationsCents / 100.0)
+    val currencyText = remember(verifiedDonationsCents, currencyCode) {
+        formatMoneyFromCents(verifiedDonationsCents, currencyCode)
     }
     ElevatedCard(
         modifier = Modifier.fillMaxWidth().testTag("admin_kpi_dashboard_card"),
@@ -1097,12 +1150,59 @@ private fun AdminCommandKpiGrid(
                 AdminKpiTile("Feed Posts", "$postsCount", Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Total Raised", currency, Modifier.weight(1f))
-                AdminKpiTile("Active Funds", "$activeCampaignsCount", Modifier.weight(1f))
+                AdminKpiTile("Verified Raised", currencyText, Modifier.weight(1f))
+                AdminKpiTile("Pending Receipts", "$pendingReceiptsCount", Modifier.weight(1f))
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                AdminKpiTile("Active Funds", "$activeCampaignsCount", Modifier.weight(1f))
                 AdminKpiTile("Pending Aid", "$pendingRequestsCount", Modifier.weight(1f))
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AdminKpiTile("Live Quiz Qs", "$academyQuestionsCount", Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminPaymentConfigCard(
+    settings: PaymentSettings,
+    onConfigure: () -> Unit
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth().testTag("admin_payment_config_card"),
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        )
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Payment Accounts (${settings.currencyCode})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                val summary = buildList {
+                    if (settings.mtnMomoNumber.isNotBlank()) add("MTN MoMo")
+                    if (settings.orangeMoneyNumber.isNotBlank()) add("Orange Money")
+                    if (settings.bankAccountNumber.isNotBlank()) add("Bank")
+                }.joinToString(" · ").ifBlank { "No account details configured yet" }
+                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            FilledTonalButton(
+                onClick = onConfigure,
+                modifier = Modifier.testTag("manage_configure_payments_button")
+            ) {
+                Text(if (settings.hasAnyAccountConfigured) "Edit" else "Set Up")
             }
         }
     }
@@ -1118,43 +1218,183 @@ private fun AdminKpiTile(label: String, value: String, modifier: Modifier = Modi
         Column(modifier = Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(modifier = Modifier.height(2.dp))
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         }
     }
 }
 
 @Composable
-private fun AdminDonationLedgerRow(donation: DonationRecord) {
-    val amount = remember(donation.amountCents) {
-        NumberFormat.getCurrencyInstance(Locale.US).format(donation.amountCents / 100.0)
+private fun AdminDonationLedgerRow(
+    donation: DonationRecord,
+    onVerify: () -> Unit,
+    onReject: () -> Unit
+) {
+    val displayCurrency = donation.currency.ifBlank { "USD" }
+    val amount = remember(donation.amountCents, displayCurrency) {
+        formatMoneyFromCents(donation.amountCents, displayCurrency)
     }
-    Surface(
+    val method = PaymentMethod.safeValueOf(donation.paymentMethod)
+    val statusBg = when (donation.status) {
+        "VERIFIED", "RECORDED" -> MaterialTheme.colorScheme.primaryContainer
+        "REJECTED" -> MaterialTheme.colorScheme.errorContainer
+        else -> MaterialTheme.colorScheme.tertiaryContainer
+    }
+    val statusFg = when (donation.status) {
+        "VERIFIED", "RECORDED" -> MaterialTheme.colorScheme.onPrimaryContainer
+        "REJECTED" -> MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.onTertiaryContainer
+    }
+
+    ElevatedCard(
         shape = MaterialTheme.shapes.medium,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth()
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        ),
+        modifier = Modifier.fillMaxWidth().testTag("admin_donation_card_${donation.id}")
     ) {
-        Row(
+        Column(
             modifier = Modifier.padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(donation.donorName.ifBlank { "Community Donor" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(donation.donorName.ifBlank { "Community Donor" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "${FundType.safeValueOf(donation.fundType).label} · ${method.shortLabel} · ${donation.dateLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        text = amount,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    InfoBadge(
+                        label = donation.status.replace('_', ' '),
+                        containerColor = statusBg,
+                        contentColor = statusFg
+                    )
+                }
+            }
+            if (donation.transactionRef.isNotBlank()) {
                 Text(
-                    text = "${FundType.safeValueOf(donation.fundType).label} · ${donation.dateLabel}",
+                    text = "Ref: ${donation.transactionRef}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
-            Text(
-                text = amount,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
-            )
+            if (donation.receiptMessage.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = donation.receiptMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+            if (donation.note.isNotBlank()) {
+                Text("Note: ${donation.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (donation.status == "PENDING_REVIEW" || donation.status == "RECORDED") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onVerify,
+                        modifier = Modifier.weight(1f).testTag("verify_donation_button_${donation.id}")
+                    ) {
+                        Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Verify & Credit")
+                    }
+                    OutlinedButton(
+                        onClick = onReject,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("reject_donation_button_${donation.id}")
+                    ) {
+                        Text("Decline")
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun ReviewDonationReceiptDialog(
+    donation: DonationRecord,
+    isApprove: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit
+) {
+    val displayCurrency = donation.currency.ifBlank { "USD" }
+    val formatted = formatMoneyFromCents(donation.amountCents, displayCurrency)
+    var note by remember {
+        mutableStateOf(
+            if (isApprove) {
+                "Verified $formatted receipt. JazakAllah Khair!"
+            } else {
+                "Could not match this USSD receipt message. Please double-check the SMS and resubmit."
+            }
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (isApprove) "Verify Payment Receipt" else "Decline Receipt",
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = if (isApprove) {
+                        "Confirm you received $formatted from ${donation.donorName}. This marks it VERIFIED and updates dashboard & campaign totals live."
+                    } else {
+                        "Notify ${donation.donorName} why this $formatted receipt could not be verified:"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Message to donor") },
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth().testTag("review_donation_note_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(note) },
+                colors = if (isApprove) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.testTag("confirm_review_donation_button")
+            ) {
+                Text(if (isApprove) "Confirm Verified" else "Send Decline")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        }
+    )
 }
 
 @Composable

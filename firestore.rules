@@ -170,14 +170,38 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
+    function isValidPaymentSettings(data) {
+      return data.currencyCode in ['XAF', 'USD'] &&
+             (!('mtnMomoName' in data) || (data.mtnMomoName is string && data.mtnMomoName.size() <= 80)) &&
+             (!('mtnMomoNumber' in data) || (data.mtnMomoNumber is string && data.mtnMomoNumber.size() <= 40)) &&
+             (!('mtnUssdCode' in data) || (data.mtnUssdCode is string && data.mtnUssdCode.size() <= 60)) &&
+             (!('orangeMoneyName' in data) || (data.orangeMoneyName is string && data.orangeMoneyName.size() <= 80)) &&
+             (!('orangeMoneyNumber' in data) || (data.orangeMoneyNumber is string && data.orangeMoneyNumber.size() <= 40)) &&
+             (!('orangeUssdCode' in data) || (data.orangeUssdCode is string && data.orangeUssdCode.size() <= 60)) &&
+             (!('bankName' in data) || (data.bankName is string && data.bankName.size() <= 80)) &&
+             (!('bankAccountName' in data) || (data.bankAccountName is string && data.bankAccountName.size() <= 80)) &&
+             (!('bankAccountNumber' in data) || (data.bankAccountNumber is string && data.bankAccountNumber.size() <= 80)) &&
+             (!('bankNotes' in data) || (data.bankNotes is string && data.bankNotes.size() <= 300)) &&
+             (!('instructions' in data) || (data.instructions is string && data.instructions.size() <= 600)) &&
+             data.nisabAmount is int && data.nisabAmount >= 100 && data.nisabAmount <= 1000000000 &&
+             data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidDonation(data) {
       return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
              data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 80 &&
              data.fundType in ['GENERAL', 'ZAKAT_AL_MAL', 'ZAKAT_AL_FITR', 'ZAKAT', 'SADAQAH', 'WAQF', 'EDUCATION', 'COMMUNITY_CARE'] &&
-             data.amountCents is int && data.amountCents >= 100 && data.amountCents <= 100000000 &&
+             data.amountCents is int && data.amountCents >= 100 && data.amountCents <= 100000000000 &&
+             (!('currency' in data) || data.currency in ['XAF', 'USD']) &&
+             (!('paymentMethod' in data) || data.paymentMethod in ['MTN_MOMO', 'ORANGE_MONEY', 'BANK_TRANSFER', 'CASH', 'OTHER']) &&
+             (!('receiptMessage' in data) || (data.receiptMessage is string && data.receiptMessage.size() <= 1000)) &&
+             (!('transactionRef' in data) || (data.transactionRef is string && data.transactionRef.size() <= 120)) &&
+             (!('reviewNote' in data) || (data.reviewNote is string && data.reviewNote.size() <= 400)) &&
+             (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 128)) &&
              (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
              (!('campaignId' in data) || (data.campaignId is string && data.campaignId.size() <= 128)) &&
-             data.status in ['RECORDED', 'VERIFIED'] &&
+             data.status in ['PENDING_REVIEW', 'RECORDED', 'VERIFIED', 'REJECTED'] &&
              data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
@@ -187,8 +211,9 @@ service cloud.firestore {
       return data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
              data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
              data.fundType in ['GENERAL', 'ZAKAT_AL_MAL', 'ZAKAT_AL_FITR', 'SADAQAH', 'WAQF', 'COMMUNITY_CARE'] &&
-             data.goalCents is int && data.goalCents >= 100 && data.goalCents <= 1000000000 &&
-             data.raisedCents is int && data.raisedCents >= 0 && data.raisedCents <= 1000000000 &&
+             data.goalCents is int && data.goalCents >= 100 && data.goalCents <= 100000000000 &&
+             data.raisedCents is int && data.raisedCents >= 0 && data.raisedCents <= 100000000000 &&
+             (!('currency' in data) || data.currency in ['XAF', 'USD']) &&
              data.status in ['ACTIVE', 'CLOSED'] &&
              data.deadlineLabel is string && data.deadlineLabel.size() >= 2 && data.deadlineLabel.size() <= 40 &&
              data.visibility == 'PUBLIC' &&
@@ -199,9 +224,10 @@ service cloud.firestore {
 
     function isValidFinancialReport(data) {
       return data.periodLabel is string && data.periodLabel.size() >= 3 && data.periodLabel.size() <= 60 &&
-             data.incomeCents is int && data.incomeCents >= 0 && data.incomeCents <= 1000000000 &&
-             data.expenseCents is int && data.expenseCents >= 0 && data.expenseCents <= 1000000000 &&
-             data.zakatDistributedCents is int && data.zakatDistributedCents >= 0 && data.zakatDistributedCents <= 1000000000 &&
+             data.incomeCents is int && data.incomeCents >= 0 && data.incomeCents <= 100000000000 &&
+             data.expenseCents is int && data.expenseCents >= 0 && data.expenseCents <= 100000000000 &&
+             data.zakatDistributedCents is int && data.zakatDistributedCents >= 0 && data.zakatDistributedCents <= 100000000000 &&
+             (!('currency' in data) || data.currency in ['XAF', 'USD']) &&
              data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1000 &&
              data.visibility == 'PUBLIC' &&
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
@@ -581,7 +607,7 @@ service cloud.firestore {
       allow delete: if isValidId(noticeId) && isAdmin();
     }
 
-    // 5. Baitul Mal Campaigns (Admin-launched only; members can contribute & increment raisedCents)
+    // 5. Baitul Mal Campaigns (Admin-launched only; raisedCents updates only after admin verifies payment)
     match /campaigns/{campaignId} {
       allow get: if isValidId(campaignId) && isSignedIn() && existing().visibility == 'PUBLIC';
       allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
@@ -589,35 +615,43 @@ service cloud.firestore {
                        isValidCampaign(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
-      allow update: if isValidId(campaignId) && isSignedIn() && isValidCampaign(incoming()) &&
+                       incoming().keys().hasOnly(['title', 'description', 'fundType', 'goalCents', 'raisedCents', 'currency', 'status', 'deadlineLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(campaignId) && isAdmin() && isValidCampaign(incoming()) &&
                        incoming().authorId == existing().authorId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().visibility == existing().visibility &&
-                       (
-                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'goalCents', 'raisedCents', 'status', 'deadlineLabel', 'updatedAt'])) ||
-                         (existing().status == 'ACTIVE' && incoming().raisedCents >= existing().raisedCents &&
-                          incoming().diff(existing()).affectedKeys().hasOnly(['raisedCents', 'updatedAt']))
-                       );
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'goalCents', 'raisedCents', 'currency', 'status', 'deadlineLabel', 'updatedAt']);
       allow delete: if isValidId(campaignId) && isAdmin();
     }
 
-    // 6. Financial records — strictly user-isolated donations & published transparency reports
+    // 5b. Mosque Payment Accounts & Instructions (Public to signed-in members; Admin-managed only)
+    match /settings/{settingId} {
+      allow get: if settingId == 'paymentConfig' && isSignedIn();
+      allow list: if false;
+      allow create, update: if settingId == 'paymentConfig' && isAdmin() &&
+                               isValidPaymentSettings(incoming()) &&
+                               incoming().updatedBy == request.auth.uid &&
+                               incoming().keys().hasAll(['currencyCode', 'nisabAmount', 'updatedBy', 'updatedAt']) &&
+                               incoming().keys().hasOnly(['currencyCode', 'mtnMomoName', 'mtnMomoNumber', 'mtnUssdCode', 'orangeMoneyName', 'orangeMoneyNumber', 'orangeUssdCode', 'bankName', 'bankAccountName', 'bankAccountNumber', 'bankNotes', 'instructions', 'nisabAmount', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 6. Financial records — strictly user-isolated donations with pasted USSD receipt review flow
     match /donations/{donationId} {
       allow get: if isValidId(donationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
       allow create: if isValidId(donationId) && isSignedIn() &&
                        isValidDonation(incoming()) &&
                        incoming().userId == request.auth.uid &&
-                       incoming().status == 'RECORDED' &&
+                       incoming().status == 'PENDING_REVIEW' &&
                        incoming().keys().hasAll(['userId', 'donorName', 'fundType', 'amountCents', 'status', 'dateLabel', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'donorName', 'fundType', 'amountCents', 'note', 'campaignId', 'status', 'dateLabel', 'createdAt', 'updatedAt']);
+                       incoming().keys().hasOnly(['userId', 'donorName', 'fundType', 'amountCents', 'currency', 'paymentMethod', 'receiptMessage', 'transactionRef', 'note', 'campaignId', 'status', 'dateLabel', 'createdAt', 'updatedAt']);
       allow update: if isValidId(donationId) && isAdmin() &&
                        isValidDonation(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().amountCents == existing().amountCents &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'reviewedBy', 'note', 'updatedAt']);
       allow delete: if isValidId(donationId) && isAdmin();
     }
 
@@ -628,7 +662,7 @@ service cloud.firestore {
                        isValidFinancialReport(incoming()) &&
                        incoming().authorId == request.auth.uid &&
                        incoming().keys().hasAll(['periodLabel', 'incomeCents', 'expenseCents', 'zakatDistributedCents', 'summary', 'visibility', 'authorId', 'createdAt']) &&
-                       incoming().keys().hasOnly(['periodLabel', 'incomeCents', 'expenseCents', 'zakatDistributedCents', 'summary', 'visibility', 'authorId', 'createdAt']);
+                       incoming().keys().hasOnly(['periodLabel', 'incomeCents', 'expenseCents', 'zakatDistributedCents', 'currency', 'summary', 'visibility', 'authorId', 'createdAt']);
       allow update: if false;
       allow delete: if isValidId(reportId) && isAdmin();
     }

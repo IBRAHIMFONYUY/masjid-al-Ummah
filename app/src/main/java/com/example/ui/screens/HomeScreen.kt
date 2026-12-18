@@ -1,7 +1,13 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -31,6 +37,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.EditLocationAlt
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Event
@@ -38,9 +46,11 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -641,7 +651,7 @@ private fun EnvironmentHighlightsCard(modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 InfoBadge(
-                    label = "Peak: Maghrib · Isha · Jumu'ah",
+                    label = "Open 24 Hours",
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -1032,8 +1042,21 @@ private fun EventCard(
 
 @Composable
 private fun ContactLocationCard(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val plusCode = stringResource(R.string.masjid_plus_code)
+    val phone = stringResource(R.string.masjid_phone)
+    val email = stringResource(R.string.masjid_email)
+
+    val launchSafe: (Intent, String) -> Unit = { intent, fallbackMsg ->
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            Toast.makeText(context, fallbackMsg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     ElevatedCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().testTag("contact_location_card"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.elevatedCardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow
@@ -1041,17 +1064,105 @@ private fun ContactLocationCard(modifier: Modifier = Modifier) {
     ) {
         Column(
             modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Visit & Contact",
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Visit & Contact",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                InfoBadge(
+                    label = "Open 24/7",
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
             ContactRow(Icons.Rounded.LocationOn, stringResource(R.string.masjid_address))
-            ContactRow(Icons.Rounded.Phone, stringResource(R.string.masjid_phone))
-            ContactRow(Icons.Rounded.Email, stringResource(R.string.masjid_email))
+            ContactRow(Icons.Rounded.Phone, phone)
+            ContactRow(Icons.Rounded.Email, email)
+            ContactRow(Icons.Rounded.Public, stringResource(R.string.masjid_social))
             ContactRow(Icons.Rounded.Schedule, stringResource(R.string.masjid_hours))
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        val query = Uri.encode("XG7Q+5J3 Nkozoa Lac Yaounde Cameroon")
+                        launchSafe(
+                            Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$query")),
+                            "Plus Code: $plusCode"
+                        )
+                    },
+                    modifier = Modifier.testTag("contact_directions_button")
+                ) {
+                    Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Directions")
+                }
+                FilledTonalButton(
+                    onClick = {
+                        val tel = phone.replace(" ", "")
+                        launchSafe(
+                            Intent(Intent.ACTION_DIAL, Uri.parse("tel:$tel")),
+                            "Phone: $phone"
+                        )
+                    },
+                    modifier = Modifier.testTag("contact_call_button")
+                ) {
+                    Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Call")
+                }
+                OutlinedButton(
+                    onClick = {
+                        launchSafe(
+                            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$email")),
+                            "Email: $email"
+                        )
+                    },
+                    modifier = Modifier.testTag("contact_email_button")
+                ) {
+                    Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Email")
+                }
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Plus Code", plusCode))
+                        Toast.makeText(context, "Copied Plus Code: $plusCode", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.testTag("contact_copy_plus_code_button")
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(plusCode)
+                }
+                OutlinedButton(
+                    onClick = {
+                        launchSafe(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(MosqueInfoData.facebookSearchUrl)),
+                            "Masjid Al-Ummah Facebook Page"
+                        )
+                    },
+                    modifier = Modifier.testTag("contact_facebook_button")
+                ) {
+                    Icon(Icons.Rounded.Public, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Facebook")
+                }
+            }
         }
     }
 }

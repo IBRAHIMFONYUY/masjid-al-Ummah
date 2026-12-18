@@ -225,6 +225,43 @@ data class FeedComment(
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 
+enum class PaymentMethod(val label: String, val shortLabel: String, val defaultUssd: String = "") {
+    MTN_MOMO("MTN Mobile Money", "MTN MoMo", "*126#"),
+    ORANGE_MONEY("Orange Money", "Orange Money", "#150#"),
+    BANK_TRANSFER("Bank Transfer", "Bank Transfer", ""),
+    CASH("Cash at Mosque", "Cash", ""),
+    OTHER("Other Method", "Other", "");
+
+    companion object {
+        fun safeValueOf(raw: String?): PaymentMethod =
+            entries.firstOrNull { it.name == raw } ?: MTN_MOMO
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentSettings(
+    @DocumentId val id: String = "paymentConfig",
+    val currencyCode: String = "XAF",
+    val mtnMomoName: String = "",
+    val mtnMomoNumber: String = "",
+    val mtnUssdCode: String = "*126#",
+    val orangeMoneyName: String = "",
+    val orangeMoneyNumber: String = "",
+    val orangeUssdCode: String = "#150#",
+    val bankName: String = "",
+    val bankAccountName: String = "",
+    val bankAccountNumber: String = "",
+    val bankNotes: String = "",
+    val instructions: String = "Send your contribution using one of the official accounts below, then copy and paste the SMS/USSD confirmation message so leadership can verify it.",
+    val nisabAmount: Long = 3500000L,
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val hasAnyAccountConfigured: Boolean
+        get() = mtnMomoNumber.isNotBlank() || orangeMoneyNumber.isNotBlank() || bankAccountNumber.isNotBlank()
+}
+
 @Keep
 @IgnoreExtraProperties
 data class BaitulMalCampaign(
@@ -234,6 +271,7 @@ data class BaitulMalCampaign(
     val fundType: String = "ZAKAT_AL_MAL",
     val goalCents: Long = 100000L,
     val raisedCents: Long = 0L,
+    val currency: String = "XAF",
     val status: String = "ACTIVE",
     val deadlineLabel: String = "",
     val visibility: String = "PUBLIC",
@@ -380,9 +418,15 @@ data class DonationRecord(
     val donorName: String = "",
     val fundType: String = "GENERAL",
     val amountCents: Long = 0L,
+    val currency: String = "USD",
+    val paymentMethod: String = "MTN_MOMO",
+    val receiptMessage: String = "",
+    val transactionRef: String = "",
+    val reviewNote: String = "",
+    val reviewedBy: String = "",
     val note: String = "",
     val campaignId: String = "",
-    val status: String = "RECORDED",
+    val status: String = "PENDING_REVIEW",
     val dateLabel: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -396,6 +440,7 @@ data class FinancialReport(
     val incomeCents: Long = 0L,
     val expenseCents: Long = 0L,
     val zakatDistributedCents: Long = 0L,
+    val currency: String = "XAF",
     val summary: String = "",
     val visibility: String = "PUBLIC",
     val authorId: String = "",
