@@ -273,3 +273,80 @@ exports.onPostReportCreated = onDocumentCreated(
     );
   }
 );
+
+exports.onEventCreated = onDocumentCreated(
+  { document: "events/{eventId}", database: DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data || data.status === "ARCHIVED") return;
+    await sendToTopic(
+      TOPIC_ANNOUNCEMENTS,
+      `New Event: ${data.title || "Masjid Gathering"}`,
+      `${data.dateLabel || ""} · ${data.location || "Masjidul Umar"}`.trim().slice(0, 160),
+      { type: "ANNOUNCEMENT", refId: event.params.eventId, channelId: CHANNEL_ANNOUNCEMENTS }
+    );
+  }
+);
+
+exports.onProgramCreated = onDocumentCreated(
+  { document: "programs/{programId}", database: DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data || data.status === "ARCHIVED") return;
+    await sendToTopic(
+      TOPIC_COMMUNITY,
+      `New Class: ${data.title || "Islamic Program"}`,
+      `${data.schedule || ""} · ${data.instructor || "Masjidul Umar"}`.trim().slice(0, 160),
+      { type: "FEED_POST", refId: event.params.programId, channelId: CHANNEL_COMMUNITY }
+    );
+  }
+);
+
+exports.onImamRequestCreated = onDocumentCreated(
+  { document: "users/{userId}/imamRequests/{requestId}", database: DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    if (!data || data.status !== "PENDING") return;
+    const title = "New Imam Q&A / Counseling Request";
+    const body = `${data.memberName || "A member"} asked: ${String(data.subject || "Private question").slice(0, 120)}`;
+    const meta = {
+      type: "ADMIN_ALERT",
+      refId: event.params.requestId,
+      channelId: CHANNEL_ANNOUNCEMENTS,
+    };
+    await Promise.all([
+      sendToTopic(TOPIC_ROLE_EDUCATOR, title, body, meta),
+      sendToTopic(TOPIC_ADMINS, title, body, meta),
+    ]);
+  }
+);
+
+// Sends killed-app personal push alerts when another user likes your post, replies to your comment,
+// or an Imam/Educator answers your private Q&A request.
+exports.onUserNotificationCreated = onDocumentCreated(
+  { document: "users/{userId}/notifications/{notificationId}", database: DATABASE_ID },
+  async (event) => {
+    const data = event.data?.data();
+    const targetUid = event.params.userId;
+    if (!data || !targetUid || data.read === true) return;
+    if (data.actorId && data.actorId === targetUid) return;
+
+    const type = String(data.type || "SYSTEM");
+    // Donation verification pushes are already handled directly by onDonationReviewed.
+    if (type !== "POST_LIKE" && type !== "COMMENT_REPLY" && type !== "IMAM_REPLY" && type !== "SYSTEM") {
+      return;
+    }
+
+    const channelId = type === "IMAM_REPLY" ? CHANNEL_ANNOUNCEMENTS : CHANNEL_COMMUNITY;
+    await sendToUserTokens(
+      targetUid,
+      String(data.title || "Masjidul Umar").slice(0, 120),
+      String(data.body || "You have a new update.").slice(0, 200),
+      {
+        type,
+        refId: data.targetRefId || event.params.notificationId,
+        channelId,
+      }
+    );
+  }
+);

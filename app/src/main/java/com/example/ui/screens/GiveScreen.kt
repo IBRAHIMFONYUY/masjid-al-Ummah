@@ -101,6 +101,7 @@ import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.PaymentSettingsDialog
 import com.example.ui.components.SectionHeader
+import com.example.ui.components.computeZakatBreakdown
 import com.example.ui.components.currencyDisplaySymbol
 import com.example.ui.components.extractTransactionRef
 import com.example.ui.components.formatMoney
@@ -1127,9 +1128,10 @@ private fun ZakatCalculatorCard(
     val gold = goldText.toDoubleOrNull() ?: 0.0
     val invest = investText.toDoubleOrNull() ?: 0.0
     val debts = debtsText.toDoubleOrNull() ?: 0.0
-    val netZakatable = (cash + gold + invest - debts).coerceAtLeast(0.0)
-    val meetsNisab = netZakatable >= nisabAmount
-    val zakatDue = if (meetsNisab) netZakatable * 0.025 else 0.0
+    val breakdown = computeZakatBreakdown(cash, gold, invest, debts, nisabAmount)
+    val netZakatable = breakdown.netZakatable
+    val meetsNisab = breakdown.meetsNisab
+    val zakatDue = breakdown.zakatDue
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),

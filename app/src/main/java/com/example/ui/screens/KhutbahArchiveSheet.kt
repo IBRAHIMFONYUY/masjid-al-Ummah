@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.media.MediaMetadataRetriever
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -45,6 +50,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -79,12 +85,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.AppLanguage
+import com.example.data.CloudinaryService
 import com.example.data.KhutbahAudioManager
 import com.example.data.KhutbahCategory
 import com.example.data.KhutbahPlaybackService
 import com.example.data.KhutbahPlayerState
 import com.example.data.KhutbahRecording
 import com.example.data.LocalAppLanguage
+import com.example.data.MediaUtils
 import com.example.data.UiState
 import com.example.data.tr
 import com.example.data.trText
@@ -1019,7 +1027,9 @@ private fun AddKhutbahDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, KhutbahCategory, String, String, String, String) -> Unit
 ) {
+    val context = LocalContext.current
     val appLanguage = LocalAppLanguage.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var speaker by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(KhutbahCategory.JUMUAH) }
@@ -1027,7 +1037,45 @@ private fun AddKhutbahDialog(
     var durationLabel by remember { mutableStateOf("") }
     var dateLabel by remember { mutableStateOf("") }
     var summary by remember { mutableStateOf("") }
+    var isUploadingAudio by remember { mutableStateOf(false) }
+    var uploadedBytes by remember { mutableStateOf(0L) }
     var errorText by remember { mutableStateOf<String?>(null) }
+
+    val audioPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            isUploadingAudio = true
+            errorText = null
+            if (durationLabel.isBlank()) {
+                runCatching {
+                    val mmr = MediaMetadataRetriever()
+                    mmr.setDataSource(context, uri)
+                    val ms = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    mmr.release()
+                    if (ms > 0L) {
+                        durationLabel = KhutbahPlaybackService.formatDurationMs(ms)
+                    }
+                }
+            }
+            scope.launch {
+                CloudinaryService.uploadAudioUri(context, uri)
+                    .onSuccess { uploaded ->
+                        audioUrl = uploaded.optimizedUrl
+                        uploadedBytes = uploaded.bytes
+                    }
+                    .onFailure { err ->
+                        errorText = err.localizedMessage ?: trText(
+                            appLanguage,
+                            "Could not upload audio file.",
+                            "Impossible d'envoyer le fichier audio.",
+                            "تعذر رفع الملف الصوتي."
+                        )
+                    }
+                isUploadingAudio = false
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1065,10 +1113,49 @@ private fun AddKhutbahDialog(
                         )
                     }
                 }
+                FilledTonalButton(
+                    onClick = { audioPicker.launch(arrayOf("audio/*")) },
+                    enabled = !isUploadingAudio,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("upload_khutbah_audio_button")
+                ) {
+                    if (isUploadingAudio) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        if (isUploadingAudio) {
+                            tr("Uploading audio to Cloudinary...", "Envoi audio en cours...", "جاري رفع الصوت...")
+                        } else {
+                            tr("Upload Recording (.mp3 / .m4a)", "Importer un audio (.mp3 / .m4a)", "رفع تسجيل صوتي (.mp3 / .m4a)")
+                        }
+                    )
+                }
+                if (MediaUtils.isCloudinaryUrl(audioUrl)) {
+                    val sizeMb = if (uploadedBytes > 0L) {
+                        " (${String.format(java.util.Locale.US, "%.1f", uploadedBytes / (1024.0 * 1024.0))} MB)"
+                    } else ""
+                    Text(
+                        text = tr(
+                            "Audio uploaded to Cloudinary CDN$sizeMb",
+                            "Audio hébergé sur Cloudinary CDN$sizeMb",
+                            "تم رفع الصوت إلى Cloudinary$sizeMb"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 OutlinedTextField(
                     value = audioUrl,
-                    onValueChange = { audioUrl = it },
-                    label = { Text(tr("Direct HTTPS MP3 URL *", "Lien audio MP3 HTTPS *", "رابط صوت MP3 HTTPS *")) },
+                    onValueChange = {
+                        audioUrl = it
+                        uploadedBytes = 0L
+                    },
+                    label = { Text(tr("Direct HTTPS Audio URL *", "Lien audio HTTPS *", "رابط الصوت HTTPS *")) },
                     placeholder = { Text("https://.../khutbah.mp3") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
@@ -1106,6 +1193,7 @@ private fun AddKhutbahDialog(
         },
         confirmButton = {
             Button(
+                enabled = !isUploadingAudio,
                 onClick = {
                     when {
                         title.isBlank() || speaker.isBlank() -> {
@@ -1119,9 +1207,9 @@ private fun AddKhutbahDialog(
                         !audioUrl.trim().startsWith("https://") -> {
                             errorText = trText(
                                 appLanguage,
-                                "Please provide a valid https:// audio link.",
-                                "Veuillez saisir un lien audio https:// valide.",
-                                "يرجى إدخال رابط صوتي يبدأ بـ https://."
+                                "Upload an audio file or provide a valid https:// audio link.",
+                                "Importez un audio ou saisissez un lien https:// valide.",
+                                "يرجى رفع ملف صوتي أو إدخال رابط يبدأ بـ https://."
                             )
                         }
                         else -> onSave(title, speaker, category, summary, audioUrl, durationLabel, dateLabel)

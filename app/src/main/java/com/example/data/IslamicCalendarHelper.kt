@@ -167,7 +167,10 @@ object IslamicCalendarHelper {
         }
     }
 
-    fun parseEventDateMillis(dateLabel: String): Long {
+    fun parseEventDateMillis(dateLabel: String): Long = parseEventStartMillis(dateLabel, "")
+
+    fun parseEventStartMillis(dateLabel: String, timeLabel: String): Long {
+        val (hour, minute) = parseTimeOfDay(timeLabel)
         val patterns = listOf("MMM d, yyyy", "MMMM d, yyyy", "yyyy-MM-dd", "dd/MM/yyyy", "EEE, MMM d")
         for (pattern in patterns) {
             runCatching {
@@ -178,9 +181,10 @@ object IslamicCalendarHelper {
                         if (get(Calendar.YEAR) < 2000) {
                             set(Calendar.YEAR, Calendar.getInstance().get(Calendar.YEAR))
                         }
-                        set(Calendar.HOUR_OF_DAY, 10)
-                        set(Calendar.MINUTE, 0)
+                        set(Calendar.HOUR_OF_DAY, hour)
+                        set(Calendar.MINUTE, minute)
                         set(Calendar.SECOND, 0)
+                        set(Calendar.MILLISECOND, 0)
                     }
                     return cal.timeInMillis
                 }
@@ -188,10 +192,41 @@ object IslamicCalendarHelper {
         }
         return Calendar.getInstance().apply {
             add(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 10)
-            set(Calendar.MINUTE, 0)
+            set(Calendar.HOUR_OF_DAY, hour)
+            set(Calendar.MINUTE, minute)
             set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
         }.timeInMillis
+    }
+
+    private fun parseTimeOfDay(timeLabel: String): Pair<Int, Int> {
+        val clean = timeLabel.trim()
+        if (clean.isBlank()) return 10 to 0
+        val amPmMatch = Regex("""(\d{1,2}):(\d{2})\s*(AM|PM)""", RegexOption.IGNORE_CASE).find(clean)
+        if (amPmMatch != null) {
+            var h = amPmMatch.groupValues[1].toIntOrNull() ?: 10
+            val m = (amPmMatch.groupValues[2].toIntOrNull() ?: 0).coerceIn(0, 59)
+            val period = amPmMatch.groupValues[3].uppercase(Locale.US)
+            if (period == "PM" && h < 12) h += 12
+            if (period == "AM" && h == 12) h = 0
+            return h.coerceIn(0, 23) to m
+        }
+        val h24Match = Regex("""\b(\d{1,2}):(\d{2})\b""").find(clean)
+        if (h24Match != null) {
+            val h = (h24Match.groupValues[1].toIntOrNull() ?: 10).coerceIn(0, 23)
+            val m = (h24Match.groupValues[2].toIntOrNull() ?: 0).coerceIn(0, 59)
+            return h to m
+        }
+        val lower = clean.lowercase(Locale.US)
+        return when {
+            "fajr" in lower -> 5 to 30
+            "jumuah" in lower || "jumu'ah" in lower || "friday" in lower -> 12 to 45
+            "dhuhr" in lower -> 12 to 30
+            "asr" in lower -> 15 to 45
+            "maghrib" in lower -> 18 to 30
+            "isha" in lower -> 20 to 0
+            else -> 10 to 0
+        }
     }
 
     fun launchAddToCalendar(

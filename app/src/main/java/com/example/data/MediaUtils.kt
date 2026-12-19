@@ -133,6 +133,54 @@ object MediaUtils {
             trimmed.startsWith("http://", ignoreCase = true)
     }
 
+    fun isCloudinaryUrl(rawUrl: String): Boolean =
+        rawUrl.trim().contains("res.cloudinary.com/", ignoreCase = true)
+
+    fun optimizeCloudinaryUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (!isCloudinaryUrl(trimmed)) return trimmed
+        if ("/video/upload/" in trimmed) return optimizeCloudinaryVideoUrl(trimmed)
+        if ("/upload/f_" in trimmed || "/upload/q_" in trimmed) return trimmed
+        val marker = "/image/upload/"
+        val idx = trimmed.indexOf(marker)
+        if (idx < 0) return trimmed
+        val after = trimmed.substring(idx + marker.length)
+        if (after.startsWith("f_auto") || after.startsWith("q_auto")) return trimmed
+        return trimmed.substring(0, idx + marker.length) + "f_auto,q_auto/" + after
+    }
+
+    fun optimizeCloudinaryVideoUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (!isCloudinaryUrl(trimmed)) return trimmed
+        if ("/upload/f_" in trimmed || "/upload/q_" in trimmed || "/upload/so_" in trimmed) return trimmed
+        val marker = "/video/upload/"
+        val idx = trimmed.indexOf(marker)
+        if (idx < 0) return trimmed
+        val after = trimmed.substring(idx + marker.length)
+        return trimmed.substring(0, idx + marker.length) + "f_auto,q_auto,w_720,c_limit/" + after
+    }
+
+    fun cloudinaryVideoPosterUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (!isCloudinaryUrl(trimmed) || "/video/upload/" !in trimmed) return trimmed
+        val withTransforms = run {
+            val marker = "/video/upload/"
+            val idx = trimmed.indexOf(marker)
+            val prefix = trimmed.substring(0, idx + marker.length)
+            val after = trimmed.substring(idx + marker.length)
+            val strippedAfter = if (after.startsWith("f_") || after.startsWith("q_") || after.startsWith("so_") || after.startsWith("w_")) {
+                after.substringAfter('/', after)
+            } else {
+                after
+            }
+            "${prefix}so_0,f_auto,q_auto,w_720,c_limit/$strippedAfter"
+        }
+        val query = withTransforms.substringAfter('?', "")
+        val basePath = withTransforms.substringBefore('?')
+        val jpgPath = basePath.replace(Regex("""\.[A-Za-z0-9]{2,5}$"""), ".jpg")
+        return if (query.isNotEmpty()) "$jpgPath?$query" else jpgPath
+    }
+
     /**
      * Compresses a selected image from the zero-permission Android Photo Picker
      * into a compact Base64 JPEG string (< 160 KB) so it syncs across all devices

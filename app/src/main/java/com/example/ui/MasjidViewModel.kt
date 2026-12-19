@@ -14,6 +14,8 @@ import com.example.data.AiResponseState
 import com.example.data.Announcement
 import com.example.data.AnnouncementCategory
 import com.example.data.AppLanguage
+import com.example.data.AppNotification
+import com.example.data.AppNotificationType
 import com.example.data.AttendanceCategory
 import com.example.data.AttendanceRecord
 import com.example.data.BaitulMalCampaign
@@ -38,12 +40,14 @@ import com.example.data.ImamRequestTopic
 import com.example.data.ImamRequestType
 import com.example.data.InitiativeCategory
 import com.example.data.InternalNotice
+import com.example.data.IslamicCalendarHelper
 import com.example.data.KhutbahCategory
 import com.example.data.KhutbahRecording
 import com.example.data.LearningLevel
 import com.example.data.LearningProgram
 import com.example.data.LearningTrack
 import com.example.data.LivePrayerData
+import com.example.data.LocationHelper
 import com.example.data.MasjidGeminiService
 import com.example.data.MasjidRepository
 import com.example.data.MemberPrivateInfo
@@ -69,11 +73,13 @@ import com.example.data.QuranSurahContent
 import com.example.data.QuranSurahSummary
 import com.example.data.ServiceRequest
 import com.example.data.ServiceRequestCategory
+import com.example.data.TravelingCityPreset
 import com.example.data.UiState
 import com.example.data.extractFirestoreError
 import com.example.data.friendlyMessage
 import com.example.data.isVerifiedAdminEmail
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -202,9 +208,19 @@ class MasjidViewModel(
     private var seenPendingDonations: MutableSet<String>? = null
     private var seenOpenPostReports: MutableSet<String>? = null
     private var myDonationStatuses: MutableMap<String, String>? = null
+    private var seenUserNotifications: MutableSet<String>? = null
     private var lastObservedMyRequestStatus: String? = null
     private var hasObservedInitialMyRequest: Boolean = false
     private var lastObservedRole: MemberRole? = null
+
+    private val _isFeedRefreshing = MutableStateFlow(false)
+    val isFeedRefreshing: StateFlow<Boolean> = _isFeedRefreshing.asStateFlow()
+
+    private val _isLocatingGps = MutableStateFlow(false)
+    val isLocatingGps: StateFlow<Boolean> = _isLocatingGps.asStateFlow()
+
+    private val _isDeletingAccount = MutableStateFlow(false)
+    val isDeletingAccount: StateFlow<Boolean> = _isDeletingAccount.asStateFlow()
 
     private fun <T> Flow<T>.asUiState(fallbackError: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
@@ -358,6 +374,18 @@ class MasjidViewModel(
                 flowOf(emptyList())
             }
         }.asUiState("Failed to load Imam Q&A queue.")
+
+    val notificationsState: StateFlow<UiState<List<AppNotification>>> =
+        repository.observeMyNotifications().asUiState("Failed to load notifications.")
+
+    val unreadNotificationCount: StateFlow<Int> =
+        notificationsState.map { state ->
+            (state as? UiState.Success)?.data?.count { !it.read } ?: 0
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = 0
+        )
 
     init {
         startAdminApprovalWatcher()
@@ -586,6 +614,17 @@ class MasjidViewModel(
                                 "Official Announcement: ${newest.title}",
                                 newest.body.take(140)
                             )
+                            launch {
+                                repository.createNotificationForUser(
+                                    targetUserId = currentUserId,
+                                    actorName = newest.authorName.ifBlank { "Masjidul Umar" },
+                                    type = AppNotificationType.ANNOUNCEMENT,
+                                    title = newest.title,
+                                    body = newest.body.take(240),
+                                    targetRefId = newest.id,
+                                    deterministicId = "ann_${newest.id}"
+                                )
+                            }
                         }
                         seen.addAll(currentIds)
                     } else {
@@ -611,6 +650,17 @@ class MasjidViewModel(
                                 "New Event: ${newest.title}",
                                 "${newest.dateLabel} · ${newest.location}".take(140)
                             )
+                            launch {
+                                repository.createNotificationForUser(
+                                    targetUserId = currentUserId,
+                                    actorName = "Mosque Calendar",
+                                    type = AppNotificationType.EVENT_REMINDER,
+                                    title = "New Event: ${newest.title}",
+                                    body = "${newest.dateLabel} · ${newest.timeLabel} at ${newest.location}".take(240),
+                                    targetRefId = newest.id,
+                                    deterministicId = "evt_${newest.id}"
+                                )
+                            }
                         }
                         seen.addAll(currentIds)
                     } else {
@@ -636,6 +686,17 @@ class MasjidViewModel(
                                 "New Program: ${newest.title}",
                                 "${newest.schedule} · ${newest.instructor}".take(140)
                             )
+                            launch {
+                                repository.createNotificationForUser(
+                                    targetUserId = currentUserId,
+                                    actorName = newest.instructor.ifBlank { "Academy" },
+                                    type = AppNotificationType.EVENT_REMINDER,
+                                    title = "New Class: ${newest.title}",
+                                    body = "${newest.schedule} · ${newest.instructor}".take(240),
+                                    targetRefId = newest.id,
+                                    deterministicId = "prg_${newest.id}"
+                                )
+                            }
                         }
                         seen.addAll(currentIds)
                     } else {
@@ -661,6 +722,17 @@ class MasjidViewModel(
                                 "New Baitul Mal Campaign: ${newest.title}",
                                 newest.description.take(140)
                             )
+                            launch {
+                                repository.createNotificationForUser(
+                                    targetUserId = currentUserId,
+                                    actorName = "Baitul Mal",
+                                    type = AppNotificationType.DONATION_STATUS,
+                                    title = "New Campaign: ${newest.title}",
+                                    body = newest.description.take(240),
+                                    targetRefId = newest.id,
+                                    deterministicId = "cmp_${newest.id}"
+                                )
+                            }
                         }
                         seen.addAll(currentIds)
                     } else {
@@ -804,6 +876,38 @@ class MasjidViewModel(
                 }
             }
         }
+
+        // Watch personal social, donation & Imam alerts written to /users/{uid}/notifications
+        viewModelScope.launch {
+            repository.observeMyNotifications()
+                .catch { }
+                .collect { items ->
+                    val currentIds = items.map { it.id }.toMutableSet()
+                    val seen = seenUserNotifications
+                    if (seen == null) {
+                        seenUserNotifications = currentIds
+                    } else if (_feedAlertsEnabled.value) {
+                        items.firstOrNull { !it.read && it.id !in seen }?.let { newest ->
+                            val type = AppNotificationType.safeValueOf(newest.type)
+                            val channel = if (type == AppNotificationType.DONATION_STATUS || type == AppNotificationType.IMAM_REPLY) {
+                                NotificationHelper.CHANNEL_ANNOUNCEMENTS
+                            } else {
+                                NotificationHelper.CHANNEL_COMMUNITY
+                            }
+                            NotificationHelper.showNotification(
+                                ctx,
+                                channel,
+                                9500 + newest.id.hashCode().and(0x03FF),
+                                newest.title,
+                                newest.body.take(150)
+                            )
+                        }
+                        seen.addAll(currentIds)
+                    } else {
+                        seen.addAll(currentIds)
+                    }
+                }
+        }
     }
 
     fun refreshPrayerTimes(city: String? = null, country: String? = null) {
@@ -818,6 +922,54 @@ class MasjidViewModel(
             if (city != null || country != null) {
                 _feedback.tryEmit("Prayer times updated for ${data.city}, ${data.country}.")
             }
+        }
+    }
+
+    fun refreshPrayerTimesWithGps(onSuccess: (() -> Unit)? = null) {
+        val pService = prayerService ?: return
+        val ctx = context ?: return
+        viewModelScope.launch {
+            _isLocatingGps.value = true
+            LocationHelper.getCurrentLocationAndCity(ctx)
+                .onSuccess { resolved ->
+                    val data = pService.fetchPrayerTimesByCoordinates(
+                        latitude = resolved.latitude,
+                        longitude = resolved.longitude,
+                        resolvedCity = resolved.city,
+                        resolvedCountry = resolved.country,
+                        fromGps = true
+                    )
+                    _livePrayerData.value = data
+                    _nextPrayer.value = pService.computeNextPrayer(data.prayers)
+                    if (_prayerAlertsEnabled.value) {
+                        NotificationHelper.schedulePrayerAlerts(ctx, data.prayers)
+                    }
+                    _feedback.tryEmit("GPS location updated: ${data.city}, ${data.country}.")
+                    onSuccess?.invoke()
+                }
+                .onFailure { err ->
+                    _feedback.tryEmit(err.localizedMessage ?: "Unable to read GPS location. Select a city below.")
+                }
+            _isLocatingGps.value = false
+        }
+    }
+
+    fun refreshPrayerTimesWithPreset(preset: TravelingCityPreset) {
+        val pService = prayerService ?: return
+        viewModelScope.launch {
+            val data = pService.fetchPrayerTimesByCoordinates(
+                latitude = preset.latitude,
+                longitude = preset.longitude,
+                resolvedCity = preset.city,
+                resolvedCountry = preset.country,
+                fromGps = false
+            )
+            _livePrayerData.value = data
+            _nextPrayer.value = pService.computeNextPrayer(data.prayers)
+            if (_prayerAlertsEnabled.value && context != null) {
+                NotificationHelper.schedulePrayerAlerts(context, data.prayers)
+            }
+            _feedback.tryEmit("Prayer times & Qibla updated for ${preset.city}, ${preset.country}.")
         }
     }
 
@@ -1098,9 +1250,23 @@ class MasjidViewModel(
         )
     }
 
+    fun refreshFeed() {
+        viewModelScope.launch {
+            _isFeedRefreshing.value = true
+            repository.refreshFeedPosts()
+                .onSuccess {
+                    _feedback.tryEmit("Islamic Feed synced.")
+                }
+                .onFailure { err ->
+                    _feedback.tryEmit(err.friendlyMessage("Offline — showing cached posts."))
+                }
+            _isFeedRefreshing.value = false
+        }
+    }
+
     fun toggleLikePost(postId: String, currentlyLiked: Boolean) {
         viewModelScope.launch {
-            repository.toggleLikePost(postId, currentlyLiked).onFailure { err ->
+            repository.toggleLikePost(postId, currentlyLiked, actorName = currentUserName).onFailure { err ->
                 _feedback.tryEmit(err.friendlyMessage("Could not update like."))
             }
         }
@@ -1381,7 +1547,24 @@ class MasjidViewModel(
 
     fun enrollInProgram(program: LearningProgram) =
         launchMutation("Enrolled in ${program.title}.") {
-            repository.enrollInProgram(program)
+            val res = repository.enrollInProgram(program)
+            if (res.isSuccess && context != null) {
+                val cal = java.util.Calendar.getInstance().apply {
+                    add(java.util.Calendar.DAY_OF_YEAR, 1)
+                    set(java.util.Calendar.HOUR_OF_DAY, 18)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                }
+                NotificationHelper.scheduleEventReminderAlert(
+                    context = context,
+                    eventId = "prog_${program.id}",
+                    title = program.title,
+                    whenLabel = program.schedule,
+                    location = "Masjidul Umar Academy",
+                    triggerAtMillis = cal.timeInMillis
+                )
+            }
+            res
         }
 
     fun advanceEnrollment(enrollment: Enrollment) =
@@ -1402,8 +1585,52 @@ class MasjidViewModel(
 
     fun toggleRsvp(targetId: String, targetTitle: String, kind: String, currentlyJoined: Boolean) =
         launchMutation(if (currentlyJoined) "RSVP cancelled." else "Spot reserved.") {
-            repository.toggleRsvp(targetId, targetTitle, kind, currentlyJoined)
+            val res = repository.toggleRsvp(targetId, targetTitle, kind, currentlyJoined)
+            val ctx = context
+            if (res.isSuccess && ctx != null) {
+                if (currentlyJoined) {
+                    NotificationHelper.cancelEventReminderAlert(ctx, targetId)
+                } else {
+                    val event = (eventsState.value as? UiState.Success)?.data?.firstOrNull { it.id == targetId }
+                    val triggerAt = event?.let {
+                        IslamicCalendarHelper.parseEventStartMillis(it.dateLabel, it.timeLabel)
+                    } ?: (System.currentTimeMillis() + 3_600_000L)
+                    NotificationHelper.scheduleEventReminderAlert(
+                        context = ctx,
+                        eventId = targetId,
+                        title = targetTitle,
+                        whenLabel = event?.let { "${it.dateLabel} · ${it.timeLabel}" }.orEmpty(),
+                        location = event?.location ?: "Masjidul Umar",
+                        triggerAtMillis = triggerAt
+                    )
+                }
+            }
+            res
         }
+
+    fun scheduleEventReminder(event: MosqueEvent) {
+        val ctx = context ?: return
+        val triggerAt = IslamicCalendarHelper.parseEventStartMillis(event.dateLabel, event.timeLabel)
+        NotificationHelper.scheduleEventReminderAlert(
+            context = ctx,
+            eventId = event.id,
+            title = event.title,
+            whenLabel = "${event.dateLabel} · ${event.timeLabel}",
+            location = event.location,
+            triggerAtMillis = triggerAt
+        )
+        viewModelScope.launch {
+            repository.createNotificationForUser(
+                targetUserId = currentUserId,
+                actorName = "Mosque Calendar",
+                type = AppNotificationType.EVENT_REMINDER,
+                title = "Reminder set: ${event.title}",
+                body = "${event.dateLabel} · ${event.timeLabel} at ${event.location}",
+                targetRefId = event.id
+            )
+        }
+        _feedback.tryEmit("Reminder set for ${event.title}.")
+    }
 
     fun submitServiceRequest(category: ServiceRequestCategory, subject: String, details: String) =
         launchMutation("Request submitted confidentially.") {
@@ -1588,5 +1815,52 @@ class MasjidViewModel(
         launchMutation("Message deleted.") {
             repository.deleteImamRequest(targetUserId, requestId)
         }
+
+    // --- In-App Notifications Inbox Actions ---
+
+    fun markNotificationRead(notificationId: String) {
+        viewModelScope.launch {
+            repository.markNotificationRead(notificationId)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        val unreadIds = (notificationsState.value as? UiState.Success)?.data
+            ?.filter { !it.read }
+            ?.map { it.id }
+            .orEmpty()
+        if (unreadIds.isEmpty()) return
+        launchMutation("All notifications marked as read.") {
+            repository.markAllNotificationsRead(unreadIds)
+        }
+    }
+
+    fun deleteNotification(notificationId: String) =
+        launchMutation("Notification removed.") {
+            repository.deleteNotification(notificationId)
+        }
+
+    // --- Google Play Compliant Account Deletion ---
+
+    fun deleteAccount(onDeleted: () -> Unit) {
+        val ctx = context ?: return
+        viewModelScope.launch {
+            _isDeletingAccount.value = true
+            val result = repository.deleteAccountAndData(ctx)
+            _isDeletingAccount.value = false
+            result.onSuccess {
+                _feedback.tryEmit("Your account and personal records have been permanently deleted.")
+                onDeleted()
+            }.onFailure { err ->
+                if (err is FirebaseAuthRecentLoginRequiredException) {
+                    _feedback.tryEmit(
+                        "Security check: please sign out, sign right back in with Google, and tap Delete Account again."
+                    )
+                } else {
+                    _feedback.tryEmit(err.friendlyMessage("Could not complete account deletion."))
+                }
+            }
+        }
+    }
 }
 

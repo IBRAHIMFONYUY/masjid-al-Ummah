@@ -78,6 +78,40 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     forceTomorrow = true
                 )
             }
+            NotificationHelper.ALARM_TYPE_EVENT_REMINDER -> {
+                val eventId = intent.getStringExtra(NotificationHelper.EXTRA_EVENT_ID) ?: "event"
+                val title = intent.getStringExtra(NotificationHelper.EXTRA_EVENT_TITLE)
+                    ?.takeIf { it.isNotBlank() } ?: "Masjid Event Reminder"
+                val whenLabel = intent.getStringExtra(NotificationHelper.EXTRA_EVENT_WHEN).orEmpty()
+                val location = intent.getStringExtra(NotificationHelper.EXTRA_EVENT_LOCATION)
+                    ?.takeIf { it.isNotBlank() } ?: "Masjidul Umar"
+                val body = listOf(whenLabel, location).filter { it.isNotBlank() }.joinToString(" · ")
+                    .ifBlank { "Starting soon at Masjidul Umar." }
+                NotificationHelper.showNotification(
+                    context = context,
+                    channelId = NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                    notificationId = 6000 + eventId.hashCode().and(0x0FFF),
+                    title = "Reminder: $title",
+                    body = body
+                )
+            }
+            NotificationHelper.ALARM_TYPE_JUMUAH_REMINDER -> {
+                val prayerTime = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_TIME) ?: "1:00 PM"
+                val adhan24h = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_24H) ?: "12:30"
+                NotificationHelper.showNotification(
+                    context = context,
+                    channelId = NotificationHelper.CHANNEL_PRAYERS,
+                    notificationId = 3105,
+                    title = "Jumu'ah Khutbah in 30 Minutes · صلاة الجمعة",
+                    body = "Jumu'ah at $prayerTime · Arrive early for Sunnah, Surah Al-Kahf, and Khutbah."
+                )
+                NotificationHelper.scheduleJumuahReminder(
+                    context = context,
+                    prayerTime = prayerTime,
+                    adhan24h = adhan24h,
+                    forceNextWeek = true
+                )
+            }
             else -> {
                 val prayerName = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_NAME) ?: "Prayer"
                 val prayerTime = intent.getStringExtra(NotificationHelper.EXTRA_PRAYER_TIME) ?: ""

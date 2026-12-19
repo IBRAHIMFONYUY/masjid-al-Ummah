@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -52,6 +53,9 @@ class PrayerTimesService(private val context: Context) {
     companion object {
         private val KEY_CITY = stringPreferencesKey("prayer_city")
         private val KEY_COUNTRY = stringPreferencesKey("prayer_country")
+        private val KEY_LAT = doublePreferencesKey("prayer_latitude")
+        private val KEY_LON = doublePreferencesKey("prayer_longitude")
+        private val KEY_USE_GPS = booleanPreferencesKey("prayer_use_gps")
         private val KEY_CACHED_JSON = stringPreferencesKey("prayer_cached_json")
         private val KEY_PRAYER_ALERTS = booleanPreferencesKey("prayer_alerts_enabled")
         private val KEY_FEED_ALERTS = booleanPreferencesKey("feed_alerts_enabled")
@@ -72,6 +76,16 @@ class PrayerTimesService(private val context: Context) {
         val city = prefs[KEY_CITY] ?: DEFAULT_CITY
         val country = prefs[KEY_COUNTRY] ?: DEFAULT_COUNTRY
         return city to country
+    }
+
+    suspend fun isUsingGpsLocation(): Boolean =
+        context.masjidPrefs.data.first()[KEY_USE_GPS] ?: false
+
+    suspend fun getSavedCoordinates(): Pair<Double, Double>? {
+        val prefs = context.masjidPrefs.data.first()
+        val lat = prefs[KEY_LAT] ?: return null
+        val lon = prefs[KEY_LON] ?: return null
+        return lat to lon
     }
 
     suspend fun getOrCreateDeviceId(): String {
@@ -128,6 +142,10 @@ class PrayerTimesService(private val context: Context) {
         context.masjidPrefs.edit { it[KEY_APP_LANGUAGE] = language.code }
     }
 
+    suspend fun clearAllLocalPrefs() {
+        context.masjidPrefs.edit { it.clear() }
+    }
+
     /**
      * Reads cached prayer schedule from DataStore without waiting on network I/O.
      * Used by PrayerBootReceiver immediately after device restart or timezone change.
@@ -136,17 +154,30 @@ class PrayerTimesService(private val context: Context) {
         val prefs = context.masjidPrefs.data.first()
         val targetCity = prefs[KEY_CITY] ?: DEFAULT_CITY
         val targetCountry = prefs[KEY_COUNTRY] ?: DEFAULT_COUNTRY
+        val savedLat = prefs[KEY_LAT]
+            ?: LocationHelper.findPreset(targetCity, targetCountry)?.latitude
+            ?: DEFAULT_LATITUDE
+        val savedLon = prefs[KEY_LON]
+            ?: LocationHelper.findPreset(targetCity, targetCountry)?.longitude
+            ?: DEFAULT_LONGITUDE
         runCatching {
             val roomCached = localDao?.getCachedPrayerTimesOnce().orEmpty()
                 .toLivePrayerData(updatedLabel = "Cached offline · Room")
             if (roomCached != null && roomCached.city.equals(targetCity, ignoreCase = true)) {
-                return@withContext roomCached
+                return@withContext roomCached.copy(latitude = savedLat, longitude = savedLon)
             }
         }
         val cached = prefs[KEY_CACHED_JSON]
         if (!cached.isNullOrBlank()) {
             runCatching {
-                return@withContext parseAladhanResponse(cached, targetCity, targetCountry, isLive = false)
+                return@withContext parseAladhanResponse(
+                    jsonString = cached,
+                    city = targetCity,
+                    country = targetCountry,
+                    isLive = false,
+                    fallbackLat = savedLat,
+                    fallbackLon = savedLon
+                )
             }
         }
         LivePrayerData(
@@ -156,7 +187,9 @@ class PrayerTimesService(private val context: Context) {
             gregorianDate = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Calendar.getInstance().time),
             prayers = MosqueInfoData.prayerSchedule,
             isLiveFromApi = false,
-            updatedLabel = "Offline schedule"
+            updatedLabel = "Offline schedule",
+            latitude = savedLat,
+            longitude = savedLon
         )
     }
 
@@ -168,10 +201,30 @@ class PrayerTimesService(private val context: Context) {
         val targetCity = city?.trim()?.takeIf { it.isNotEmpty() } ?: saved.first
         val targetCountry = country?.trim()?.takeIf { it.isNotEmpty() } ?: saved.second
 
+        val presetMatch = LocationHelper.findPreset(targetCity, targetCountry)
         if (city != null || country != null) {
             context.masjidPrefs.edit {
                 it[KEY_CITY] = targetCity
                 it[KEY_COUNTRY] = targetCountry
+                it[KEY_USE_GPS] = false
+                if (presetMatch != null) {
+                    it[KEY_LAT] = presetMatch.latitude
+                    it[KEY_LON] = presetMatch.longitude
+                } else {
+                    it.remove(KEY_LAT)
+                    it.remove(KEY_LON)
+                }
+            }
+        } else if (isUsingGpsLocation()) {
+            val coords = getSavedCoordinates()
+            if (coords != null) {
+                return@withContext fetchPrayerTimesByCoordinates(
+                    latitude = coords.first,
+                    longitude = coords.second,
+                    resolvedCity = targetCity,
+                    resolvedCountry = targetCountry,
+                    fromGps = true
+                )
             }
         }
 
@@ -179,40 +232,113 @@ class PrayerTimesService(private val context: Context) {
         val encCountry = URLEncoder.encode(targetCountry, "UTF-8")
         val url = "https://api.aladhan.com/v1/timingsByCity?city=$encCity&country=$encCountry&method=3"
 
+        val savedCoords = getSavedCoordinates()
+        val fallbackLat = presetMatch?.latitude ?: savedCoords?.first ?: DEFAULT_LATITUDE
+        val fallbackLon = presetMatch?.longitude ?: savedCoords?.second ?: DEFAULT_LONGITUDE
+
+        return@withContext executePrayerFetch(
+            url = url,
+            city = targetCity,
+            country = targetCountry,
+            fallbackLat = fallbackLat,
+            fallbackLon = fallbackLon,
+            sourceTag = "Live · Aladhan"
+        )
+    }
+
+    suspend fun fetchPrayerTimesByCoordinates(
+        latitude: Double,
+        longitude: Double,
+        resolvedCity: String,
+        resolvedCountry: String,
+        fromGps: Boolean = true
+    ): LivePrayerData = withContext(Dispatchers.IO) {
+        context.masjidPrefs.edit {
+            it[KEY_CITY] = resolvedCity
+            it[KEY_COUNTRY] = resolvedCountry
+            it[KEY_LAT] = latitude
+            it[KEY_LON] = longitude
+            it[KEY_USE_GPS] = fromGps
+        }
+        val url = String.format(
+            Locale.US,
+            "https://api.aladhan.com/v1/timings?latitude=%.6f&longitude=%.6f&method=3",
+            latitude,
+            longitude
+        )
+        executePrayerFetch(
+            url = url,
+            city = resolvedCity,
+            country = resolvedCountry,
+            fallbackLat = latitude,
+            fallbackLon = longitude,
+            sourceTag = if (fromGps) "Live GPS · Aladhan" else "Live · Aladhan"
+        )
+    }
+
+    private suspend fun executePrayerFetch(
+        url: String,
+        city: String,
+        country: String,
+        fallbackLat: Double,
+        fallbackLon: Double,
+        sourceTag: String
+    ): LivePrayerData {
         try {
             val request = Request.Builder().url(url).build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
                 val body = response.body?.string() ?: throw IllegalStateException("Empty body")
-                val parsed = parseAladhanResponse(body, targetCity, targetCountry, isLive = true)
-                context.masjidPrefs.edit { it[KEY_CACHED_JSON] = body }
+                val parsed = parseAladhanResponse(
+                    jsonString = body,
+                    city = city,
+                    country = country,
+                    isLive = true,
+                    updatedLabel = sourceTag,
+                    fallbackLat = fallbackLat,
+                    fallbackLon = fallbackLon
+                )
+                context.masjidPrefs.edit {
+                    it[KEY_CACHED_JSON] = body
+                    it[KEY_LAT] = parsed.latitude
+                    it[KEY_LON] = parsed.longitude
+                }
                 runCatching {
                     localDao?.replacePrayerTimes(parsed.toCachedEntities())
                 }
-                return@withContext parsed
+                return parsed
             }
         } catch (_: Exception) {
             runCatching {
                 val roomCached = localDao?.getCachedPrayerTimesOnce().orEmpty()
                     .toLivePrayerData(updatedLabel = "Cached offline · Room")
-                if (roomCached != null && roomCached.city.equals(targetCity, ignoreCase = true)) {
-                    return@withContext roomCached
+                if (roomCached != null && roomCached.city.equals(city, ignoreCase = true)) {
+                    return roomCached
                 }
             }
             val cached = context.masjidPrefs.data.first()[KEY_CACHED_JSON]
             if (!cached.isNullOrBlank()) {
                 runCatching {
-                    return@withContext parseAladhanResponse(cached, targetCity, targetCountry, isLive = false)
+                    return parseAladhanResponse(
+                        jsonString = cached,
+                        city = city,
+                        country = country,
+                        isLive = false,
+                        fallbackLat = fallbackLat,
+                        fallbackLon = fallbackLon
+                    )
                 }
             }
-            return@withContext LivePrayerData(
-                city = targetCity,
-                country = targetCountry,
+            return LivePrayerData(
+                city = city,
+                country = country,
                 hijriDate = "Cached schedule",
                 gregorianDate = SimpleDateFormat("EEE, MMM d, yyyy", Locale.US).format(Calendar.getInstance().time),
                 prayers = MosqueInfoData.prayerSchedule,
                 isLiveFromApi = false,
-                updatedLabel = "Offline fallback"
+                updatedLabel = "Offline fallback",
+                latitude = fallbackLat,
+                longitude = fallbackLon
             )
         }
     }
@@ -221,15 +347,18 @@ class PrayerTimesService(private val context: Context) {
         jsonString: String,
         city: String,
         country: String,
-        isLive: Boolean
+        isLive: Boolean,
+        updatedLabel: String? = null,
+        fallbackLat: Double = DEFAULT_LATITUDE,
+        fallbackLon: Double = DEFAULT_LONGITUDE
     ): LivePrayerData {
         val root = JSONObject(jsonString)
         val data = root.getJSONObject("data")
         val timings = data.getJSONObject("timings")
         val date = data.getJSONObject("date")
         val meta = data.optJSONObject("meta")
-        val parsedLat = meta?.optDouble("latitude", DEFAULT_LATITUDE)?.takeIf { !it.isNaN() } ?: DEFAULT_LATITUDE
-        val parsedLon = meta?.optDouble("longitude", DEFAULT_LONGITUDE)?.takeIf { !it.isNaN() } ?: DEFAULT_LONGITUDE
+        val parsedLat = meta?.optDouble("latitude", fallbackLat)?.takeIf { !it.isNaN() } ?: fallbackLat
+        val parsedLon = meta?.optDouble("longitude", fallbackLon)?.takeIf { !it.isNaN() } ?: fallbackLon
         val hijri = date.getJSONObject("hijri")
         val hijriLabel = "${hijri.optString("day")} ${hijri.getJSONObject("month").optString("en")} ${hijri.optString("year")} AH"
         val gregLabel = date.optString("readable")
@@ -269,7 +398,7 @@ class PrayerTimesService(private val context: Context) {
             gregorianDate = gregLabel,
             prayers = list,
             isLiveFromApi = isLive,
-            updatedLabel = if (isLive) "Live · Aladhan" else "Cached offline",
+            updatedLabel = updatedLabel ?: if (isLive) "Live · Aladhan" else "Cached offline",
             latitude = parsedLat,
             longitude = parsedLon
         )

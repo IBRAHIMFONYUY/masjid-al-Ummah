@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dashboard
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -47,6 +48,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material.icons.rounded.Scale
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SupportAgent
@@ -162,6 +164,8 @@ fun ManageScreen(
     val liveNisabQuote by viewModel.liveNisabQuote.collectAsStateWithLifecycle()
     val isFetchingNisab by viewModel.isFetchingNisab.collectAsStateWithLifecycle()
     val nisabFetchError by viewModel.nisabFetchError.collectAsStateWithLifecycle()
+    val unreadNotifications by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
+    val isDeletingAccount by viewModel.isDeletingAccount.collectAsStateWithLifecycle()
 
     val profile = (profileState as? UiState.Success)?.data
     val privateInfo = (privateState as? UiState.Success)?.data
@@ -172,6 +176,9 @@ fun ManageScreen(
     var showNoticeDialog by remember { mutableStateOf(false) }
     var showPaymentSettingsDialog by remember { mutableStateOf(false) }
     var showNisabDialog by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showPrivacyPolicySheet by remember { mutableStateOf(false) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
     var approveTargetRequest by remember { mutableStateOf<AdminAccessRequest?>(null) }
     var reviewDonationTarget by remember { mutableStateOf<Pair<DonationRecord, Boolean>?>(null) }
     var removeReportedPostTarget by remember { mutableStateOf<PostReport?>(null) }
@@ -439,6 +446,100 @@ fun ManageScreen(
                     currentLanguage = currentLanguage,
                     onSelectLanguage = onSelectLanguage
                 )
+            }
+
+            // Notifications Inbox, Privacy Policy & Account Deletion Card
+            item {
+                ElevatedCard(
+                    modifier = Modifier.fillMaxWidth().testTag("manage_privacy_card"),
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.elevatedCardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Policy,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tr("Notifications & Account Safety", "Notifications & Confidentialité", "الإشعارات وأمان الحساب"),
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                Text(
+                                    text = tr(
+                                        "View alerts inbox, review privacy policy, or delete your account & data",
+                                        "Consultez vos alertes, la confidentialité ou supprimez votre compte",
+                                        "اعرض سجل الإشعارات وسياسة الخصوصية أو احذف حسابك وبياناتك"
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = { showNotificationsSheet = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("manage_open_notifications_button")
+                        ) {
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (unreadNotifications > 0) {
+                                    tr(
+                                        "In-App Notifications ($unreadNotifications unread)",
+                                        "Notifications ($unreadNotifications non lues)",
+                                        "الإشعارات ($unreadNotifications غير مقروءة)"
+                                    )
+                                } else {
+                                    tr("In-App Notifications Inbox", "Boîte de notifications", "صندوق الإشعارات")
+                                }
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { showPrivacyPolicySheet = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("open_privacy_policy_button")
+                            ) {
+                                Icon(Icons.Rounded.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Privacy Policy", "Confidentialité", "الخصوصية"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            OutlinedButton(
+                                onClick = { showDeleteAccountDialog = true },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("open_delete_account_button")
+                            ) {
+                                Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Delete Account", "Supprimer compte", "حذف الحساب"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
             }
 
             // Realtime Device Notifications Card
@@ -1307,6 +1408,34 @@ fun ManageScreen(
             onSave = { amount, standard, label ->
                 viewModel.applyNisabBenchmark(amount, standard, label)
                 showNisabDialog = false
+            }
+        )
+    }
+
+    if (showNotificationsSheet) {
+        NotificationsSheet(
+            viewModel = viewModel,
+            onDismiss = { showNotificationsSheet = false }
+        )
+    }
+
+    if (showPrivacyPolicySheet) {
+        PrivacyPolicySheet(
+            onOpenDeleteAccount = { showDeleteAccountDialog = true },
+            onDismiss = { showPrivacyPolicySheet = false }
+        )
+    }
+
+    if (showDeleteAccountDialog) {
+        DeleteAccountDialog(
+            userEmail = viewModel.currentUserEmail,
+            isDeleting = isDeletingAccount,
+            onDismiss = { showDeleteAccountDialog = false },
+            onConfirmDelete = {
+                viewModel.deleteAccount {
+                    showDeleteAccountDialog = false
+                    onSignOut()
+                }
             }
         )
     }

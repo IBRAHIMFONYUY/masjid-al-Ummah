@@ -735,3 +735,38 @@ data class ImamRequest(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+// --- In-App Notification Inbox ---
+
+enum class AppNotificationType(val label: String) {
+    POST_LIKE("Like"),
+    COMMENT_REPLY("Reply"),
+    DONATION_STATUS("Donation"),
+    EVENT_REMINDER("Event"),
+    IMAM_REPLY("Imam Reply"),
+    ANNOUNCEMENT("Announcement"),
+    SYSTEM("Update");
+
+    companion object {
+        fun safeValueOf(raw: String?): AppNotificationType =
+            entries.firstOrNull { it.name == raw } ?: SYSTEM
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AppNotification(
+    @DocumentId val id: String = "",
+    val targetUserId: String = "",
+    val actorId: String = "",
+    val actorName: String = "",
+    val type: String = "SYSTEM",
+    val title: String = "",
+    val body: String = "",
+    val targetRefId: String = "",
+    val read: Boolean = false,
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

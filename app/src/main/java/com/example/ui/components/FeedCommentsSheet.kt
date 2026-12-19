@@ -94,7 +94,29 @@ import com.example.ui.theme.ChampagneGoldInk
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-private enum class CommentSortMode { TOP, NEWEST }
+internal enum class CommentSortMode { TOP, NEWEST }
+
+internal fun groupFeedCommentsIntoThreads(
+    comments: List<FeedComment>,
+    sortMode: CommentSortMode
+): Pair<List<FeedComment>, Map<String, List<FeedComment>>> {
+    val topLevelRaw = comments.filter { it.parentCommentId.isBlank() }
+    val topIds = topLevelRaw.mapTo(mutableSetOf()) { it.id }
+    val repliesByParent = comments
+        .filter { it.parentCommentId.isNotBlank() && it.parentCommentId in topIds }
+        .groupBy { it.parentCommentId }
+    val orphanReplies = comments.filter { it.parentCommentId.isNotBlank() && it.parentCommentId !in topIds }
+    val allRoots = topLevelRaw + orphanReplies
+
+    val sortedRoots = when (sortMode) {
+        CommentSortMode.TOP -> allRoots.sortedWith(
+            compareByDescending<FeedComment> { it.likeCount + (repliesByParent[it.id]?.size ?: 0) }
+                .thenByDescending { it.createdAt?.seconds ?: 0L }
+        )
+        CommentSortMode.NEWEST -> allRoots.sortedByDescending { it.createdAt?.seconds ?: 0L }
+    }
+    return sortedRoots to repliesByParent
+}
 
 private val AvatarPalette = listOf(
     Color(0xFF0E6245),
@@ -125,22 +147,7 @@ fun FeedCommentsBottomSheet(
 
     // Group comments into top-level threads and nested replies
     val grouped = remember(comments, sortMode) {
-        val topLevelRaw = comments.filter { it.parentCommentId.isBlank() }
-        val topIds = topLevelRaw.mapTo(mutableSetOf()) { it.id }
-        val repliesByParent = comments
-            .filter { it.parentCommentId.isNotBlank() && it.parentCommentId in topIds }
-            .groupBy { it.parentCommentId }
-        val orphanReplies = comments.filter { it.parentCommentId.isNotBlank() && it.parentCommentId !in topIds }
-        val allRoots = topLevelRaw + orphanReplies
-
-        val sortedRoots = when (sortMode) {
-            CommentSortMode.TOP -> allRoots.sortedWith(
-                compareByDescending<FeedComment> { it.likeCount + (repliesByParent[it.id]?.size ?: 0) }
-                    .thenByDescending { it.createdAt?.seconds ?: 0L }
-            )
-            CommentSortMode.NEWEST -> allRoots.sortedByDescending { it.createdAt?.seconds ?: 0L }
-        }
-        sortedRoots to repliesByParent
+        groupFeedCommentsIntoThreads(comments, sortMode)
     }
     val topComments = grouped.first
     val repliesByParent = grouped.second

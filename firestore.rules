@@ -415,6 +415,20 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidUserNotification(data) {
+      return data.targetUserId is string && data.targetUserId.size() >= 1 && data.targetUserId.size() <= 128 &&
+             data.actorId is string && data.actorId.size() >= 1 && data.actorId.size() <= 128 &&
+             data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 80 &&
+             data.type in ['POST_LIKE', 'COMMENT_REPLY', 'DONATION_STATUS', 'EVENT_REMINDER', 'IMAM_REPLY', 'ANNOUNCEMENT', 'SYSTEM'] &&
+             data.title is string && data.title.size() >= 2 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 2 && data.body.size() <= 500 &&
+             (!('targetRefId' in data) || (data.targetRefId is string && data.targetRefId.size() <= 128)) &&
+             data.read is bool &&
+             data.dateLabel is string && data.dateLabel.size() >= 2 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     // --- Collection Rules ---
 
     // 1. Admin role registry
@@ -636,6 +650,24 @@ service cloud.firestore {
                          incoming().createdAt == existing().createdAt &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'imamReply', 'repliedByName', 'scheduledSlot', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
+      }
+
+      match /notifications/{notificationId} {
+        allow get: if isValidId(userId) && isValidId(notificationId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(notificationId) && isSignedIn() &&
+                         isValidUserNotification(incoming()) &&
+                         incoming().targetUserId == userId &&
+                         (incoming().actorId == request.auth.uid || isOwner(userId) || hasRole(['TREASURER', 'EDUCATOR', 'ADMIN'])) &&
+                         incoming().keys().hasAll(['targetUserId', 'actorId', 'actorName', 'type', 'title', 'body', 'read', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['targetUserId', 'actorId', 'actorName', 'type', 'title', 'body', 'targetRefId', 'read', 'dateLabel', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(notificationId) && isOwner(userId) &&
+                         isValidUserNotification(incoming()) &&
+                         incoming().targetUserId == existing().targetUserId &&
+                         incoming().actorId == existing().actorId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(notificationId) && (isOwner(userId) || isAdmin());
       }
     }
 

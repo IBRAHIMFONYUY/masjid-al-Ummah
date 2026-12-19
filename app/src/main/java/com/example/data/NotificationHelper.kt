@@ -32,10 +32,18 @@ object NotificationHelper {
     const val ALARM_TYPE_ADHKAR_MORNING = "ADHKAR_MORNING"
     const val ALARM_TYPE_ADHKAR_EVENING = "ADHKAR_EVENING"
     const val ALARM_TYPE_DAWAH = "DAWAH_DAILY"
+    const val ALARM_TYPE_EVENT_REMINDER = "EVENT_REMINDER"
+    const val ALARM_TYPE_JUMUAH_REMINDER = "JUMUAH_WEEKLY_REMINDER"
+
+    const val EXTRA_EVENT_ID = "extra_event_id"
+    const val EXTRA_EVENT_TITLE = "extra_event_title"
+    const val EXTRA_EVENT_WHEN = "extra_event_when"
+    const val EXTRA_EVENT_LOCATION = "extra_event_location"
 
     private const val REQ_CODE_ADHKAR_MORNING = 4101
     private const val REQ_CODE_ADHKAR_EVENING = 4102
     private const val REQ_CODE_DAWAH = 4103
+    private const val REQ_CODE_JUMUAH = 4005
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -129,13 +137,65 @@ object NotificationHelper {
     fun schedulePrayerAlerts(context: Context, prayers: List<PrayerScheduleItem>) {
         ensureChannels(context)
         prayers.forEachIndexed { index, prayer ->
-            scheduleSinglePrayerAlert(
-                context = context,
-                index = index,
-                prayerName = prayer.name,
-                prayerTime = prayer.adhanTime,
-                adhan24h = prayer.adhan24h,
-                forceTomorrow = false
+            if (prayer.name.equals("Jumu'ah", ignoreCase = true)) {
+                scheduleJumuahReminder(
+                    context = context,
+                    prayerTime = prayer.adhanTime,
+                    adhan24h = prayer.adhan24h,
+                    forceNextWeek = false
+                )
+            } else {
+                scheduleSinglePrayerAlert(
+                    context = context,
+                    index = index,
+                    prayerName = prayer.name,
+                    prayerTime = prayer.adhanTime,
+                    adhan24h = prayer.adhan24h,
+                    forceTomorrow = false
+                )
+            }
+        }
+    }
+
+    fun scheduleJumuahReminder(
+        context: Context,
+        prayerTime: String,
+        adhan24h: String,
+        forceNextWeek: Boolean = false
+    ) {
+        val parsed = parse24Hour(adhan24h) ?: return
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val now = Calendar.getInstance()
+        val triggerCal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, parsed.first)
+            set(Calendar.MINUTE, parsed.second)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.MINUTE, -30)
+            if (forceNextWeek) {
+                add(Calendar.WEEK_OF_YEAR, 1)
+            }
+            while (get(Calendar.DAY_OF_WEEK) != Calendar.FRIDAY || !after(now)) {
+                add(Calendar.DAY_OF_YEAR, 1)
+            }
+        }
+        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_ALARM_TYPE, ALARM_TYPE_JUMUAH_REMINDER)
+            putExtra(EXTRA_PRAYER_TIME, prayerTime)
+            putExtra(EXTRA_PRAYER_24H, adhan24h)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            REQ_CODE_JUMUAH,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        runCatching {
+            alarmManager.cancel(pendingIntent)
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                triggerCal.timeInMillis,
+                pendingIntent
             )
         }
     }
@@ -317,6 +377,52 @@ object NotificationHelper {
         if (pendingIntent != null) {
             alarmManager.cancel(pendingIntent)
         }
+    }
+
+    fun scheduleEventReminderAlert(
+        context: Context,
+        eventId: String,
+        title: String,
+        whenLabel: String,
+        location: String,
+        triggerAtMillis: Long
+    ) {
+        ensureChannels(context)
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val now = System.currentTimeMillis()
+        // Remind 30 minutes before start if enough time remains, else 15 seconds from now if event is imminent/today
+        val desiredTrigger = (triggerAtMillis - 30L * 60L * 1000L).let { pre ->
+            if (pre > now + 5_000L) pre
+            else if (triggerAtMillis > now + 5_000L) triggerAtMillis
+            else now + 60_000L
+        }
+        val reqCode = 6000 + (eventId.hashCode() and 0x0FFF)
+        val intent = Intent(context, PrayerAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_ALARM_TYPE, ALARM_TYPE_EVENT_REMINDER)
+            putExtra(EXTRA_EVENT_ID, eventId)
+            putExtra(EXTRA_EVENT_TITLE, title)
+            putExtra(EXTRA_EVENT_WHEN, whenLabel)
+            putExtra(EXTRA_EVENT_LOCATION, location)
+        }
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        runCatching {
+            alarmManager.cancel(pendingIntent)
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.RTC_WAKEUP,
+                desiredTrigger,
+                pendingIntent
+            )
+        }
+    }
+
+    fun cancelEventReminderAlert(context: Context, eventId: String) {
+        val reqCode = 6000 + (eventId.hashCode() and 0x0FFF)
+        cancelSpiritualAlarm(context, reqCode)
     }
 
     private fun parse24Hour(raw: String): Pair<Int, Int>? {

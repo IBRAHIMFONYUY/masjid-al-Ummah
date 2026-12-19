@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Favorite
@@ -76,6 +77,7 @@ import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.ZoomOutMap
@@ -85,6 +87,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -97,6 +100,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -128,6 +132,7 @@ import com.example.R
 import com.example.ui.theme.ChampagneGold
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import com.example.data.CloudinaryService
 import com.example.data.FeedCategory
 import com.example.data.FeedMediaType
 import com.example.data.FeedPost
@@ -155,6 +160,7 @@ import com.example.ui.components.feedCategoryIcon
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FeedScreen(
     viewModel: MasjidViewModel,
@@ -164,6 +170,9 @@ fun FeedScreen(
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
     val postsState by viewModel.feedPostsState.collectAsStateWithLifecycle()
+    val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
+    val isRefreshing by viewModel.isFeedRefreshing.collectAsStateWithLifecycle()
+    val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
     val savedPostIds by FeedBookmarksStore.observeSavedPostIds(context)
         .collectAsStateWithLifecycle(initialValue = emptySet())
 
@@ -183,6 +192,7 @@ fun FeedScreen(
     var deleteTargetPost by remember { mutableStateOf<FeedPost?>(null) }
     var activeYouTubeId by remember { mutableStateOf<String?>(null) }
     var activeVideoPost by remember { mutableStateOf<FeedPost?>(null) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
 
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex >= 2 }
@@ -215,31 +225,98 @@ fun FeedScreen(
         showComposer = true
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .widthIn(max = 760.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Emerald Gradient Hero Header + Live Search
-            item(key = "feed_hero") {
-                FeedHeroBanner(
-                    title = stringResource(R.string.feed_title),
-                    subtitle = stringResource(R.string.feed_subtitle),
-                    livePostCount = allPosts.size,
-                    searchQuery = searchQuery,
-                    isSearchExpanded = isSearchExpanded,
-                    onToggleSearch = {
-                        isSearchExpanded = !isSearchExpanded
-                        if (!isSearchExpanded) searchQuery = ""
-                    },
-                    onSearchQueryChange = { searchQuery = it },
-                    onOpenGemini = onOpenGemini
-                )
-            }
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = { viewModel.refreshFeed() },
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .widthIn(max = 760.dp)
+                    .fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Emerald Gradient Hero Header + Live Search
+                item(key = "feed_hero") {
+                    FeedHeroBanner(
+                        title = stringResource(R.string.feed_title),
+                        subtitle = stringResource(R.string.feed_subtitle),
+                        livePostCount = allPosts.size,
+                        unreadNotificationCount = unreadNotificationCount,
+                        searchQuery = searchQuery,
+                        isSearchExpanded = isSearchExpanded,
+                        onToggleSearch = {
+                            isSearchExpanded = !isSearchExpanded
+                            if (!isSearchExpanded) searchQuery = ""
+                        },
+                        onSearchQueryChange = { searchQuery = it },
+                        onOpenNotifications = { showNotificationsSheet = true },
+                        onOpenGemini = onOpenGemini
+                    )
+                }
+
+                // Visible Offline / Cached Feed Status + Retry Pill
+                if (!isOnline) {
+                    item(key = "feed_offline_banner") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("feed_offline_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = tr(
+                                            "Offline Mode · Cached Feed",
+                                            "Mode hors ligne · Fil en cache",
+                                            "وضع عدم الاتصال · المنشورات المحفوظة"
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    Text(
+                                        text = tr(
+                                            "Showing ${allPosts.size} saved & cached posts. Pull down or tap Retry when online.",
+                                            "Affichage de ${allPosts.size} publications en cache. Tirez vers le bas ou réessayez.",
+                                            "يتم عرض ${allPosts.size} منشوراً مخزناً مؤقتاً. اسحب للتحديث أو اضغط إعادة المحاولة."
+                                        ),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f)
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { viewModel.refreshFeed() },
+                                    modifier = Modifier.testTag("feed_retry_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(tr("Retry", "Réessayer", "إعادة"))
+                                }
+                            }
+                        }
+                    }
+                }
 
             // Stories-style Real Active Contributors Strip
             item(key = "feed_contributors") {
@@ -411,7 +488,17 @@ fun FeedScreen(
                     EmptyStateCard(
                         icon = Icons.Rounded.Forum,
                         title = tr("Feed unavailable", "Fil indisponible", "الخلاصة غير متاحة"),
-                        message = state.message
+                        message = state.message,
+                        action = {
+                            Button(
+                                onClick = { viewModel.refreshFeed() },
+                                modifier = Modifier.testTag("feed_error_retry_button")
+                            ) {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(tr("Retry", "Réessayer", "إعادة المحاولة"))
+                            }
+                        }
                     )
                 }
                 is UiState.Success -> {
@@ -574,6 +661,7 @@ fun FeedScreen(
                 }
             }
         }
+        }
     }
 
     if (showComposer || editingPost != null) {
@@ -629,6 +717,13 @@ fun FeedScreen(
         DirectVideoPlayerDialog(
             post = post,
             onDismiss = { activeVideoPost = null }
+        )
+    }
+
+    if (showNotificationsSheet) {
+        NotificationsSheet(
+            viewModel = viewModel,
+            onDismiss = { showNotificationsSheet = false }
         )
     }
 
@@ -945,6 +1040,18 @@ private fun FeedPostCard(
                                         .fillMaxSize()
                                         .background(Color(0x66062018))
                                 )
+                            } else if (MediaUtils.isCloudinaryUrl(post.mediaUrl)) {
+                                AsyncImage(
+                                    model = MediaUtils.cloudinaryVideoPosterUrl(post.mediaUrl),
+                                    contentDescription = post.title.ifBlank { tr("Video preview", "Aperçu vidéo", "معاينة الفيديو") },
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(Color(0x55062018))
+                                )
                             }
                             Surface(
                                 shape = CircleShape,
@@ -1037,7 +1144,7 @@ private fun FeedPostCard(
                                 .testTag("open_image_${post.id}")
                         ) {
                             AsyncImage(
-                                model = post.mediaUrl,
+                                model = MediaUtils.optimizeCloudinaryUrl(post.mediaUrl),
                                 contentDescription = post.title.ifBlank { tr("Attached image — tap to expand", "Image jointe — appuyez pour agrandir", "صورة مرفقة — اضغط للتكبير") },
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxWidth()
@@ -1330,7 +1437,7 @@ private fun MediaImageViewerDialog(
                         }
                         post.mediaUrl.isNotBlank() -> {
                             AsyncImage(
-                                model = post.mediaUrl,
+                                model = MediaUtils.optimizeCloudinaryUrl(post.mediaUrl),
                                 contentDescription = post.title.ifBlank { tr("Post image", "Image de la publication", "صورة المنشور") },
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier.fillMaxSize()
@@ -1809,7 +1916,9 @@ private fun DirectVideoPlayerDialog(
     val appLanguage = LocalAppLanguage.current
     var resolvedUri by remember(post.id, post.videoBase64, post.mediaUrl) {
         mutableStateOf<Uri?>(
-            if (post.videoBase64.isBlank() && post.mediaUrl.isNotBlank()) Uri.parse(post.mediaUrl) else null
+            if (post.videoBase64.isBlank() && post.mediaUrl.isNotBlank()) {
+                Uri.parse(MediaUtils.optimizeCloudinaryVideoUrl(post.mediaUrl))
+            } else null
         )
     }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -1940,7 +2049,8 @@ private fun FeedPostEditorDialog(
     var mediaUrl by remember(initialPost?.id) { mutableStateOf(initialPost?.mediaUrl ?: "") }
     var imageBase64 by remember(initialPost?.id) { mutableStateOf(initialPost?.imageBase64 ?: "") }
     var videoBase64 by remember(initialPost?.id) { mutableStateOf(initialPost?.videoBase64 ?: "") }
-    var isCompressing by remember { mutableStateOf(false) }
+    var isUploadingMedia by remember { mutableStateOf(false) }
+    var uploadedMediaBytes by remember { mutableStateOf(0L) }
     var isDrafting by remember { mutableStateOf(false) }
     var statusError by remember { mutableStateOf<String?>(null) }
 
@@ -1948,20 +2058,26 @@ private fun FeedPostEditorDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            isCompressing = true
+            isUploadingMedia = true
             statusError = null
             scope.launch {
-                MediaUtils.compressUriToBase64(context, uri)
-                    .onSuccess { b64 ->
-                        imageBase64 = b64
+                CloudinaryService.uploadMediaUri(context, uri, isVideo = false)
+                    .onSuccess { uploaded ->
+                        mediaUrl = uploaded.optimizedUrl
+                        uploadedMediaBytes = uploaded.bytes
+                        imageBase64 = ""
                         videoBase64 = ""
-                        mediaUrl = ""
                         mediaType = FeedMediaType.IMAGE
                     }
                     .onFailure { err ->
-                        statusError = err.localizedMessage ?: trText(appLanguage, "Could not load selected photo.", "Impossible de charger la photo.", "تعذر تحميل الصورة المختارة.")
+                        statusError = err.localizedMessage ?: trText(
+                            appLanguage,
+                            "Could not upload photo to Cloudinary.",
+                            "Impossible d'envoyer la photo vers Cloudinary.",
+                            "تعذر رفع الصورة إلى Cloudinary."
+                        )
                     }
-                isCompressing = false
+                isUploadingMedia = false
             }
         }
     }
@@ -1970,20 +2086,26 @@ private fun FeedPostEditorDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
-            isCompressing = true
+            isUploadingMedia = true
             statusError = null
             scope.launch {
-                MediaUtils.readCompactVideoToBase64(context, uri)
-                    .onSuccess { (vidB64, thumbB64) ->
-                        videoBase64 = vidB64
-                        imageBase64 = thumbB64
-                        mediaUrl = ""
+                CloudinaryService.uploadMediaUri(context, uri, isVideo = true)
+                    .onSuccess { uploaded ->
+                        mediaUrl = uploaded.optimizedUrl
+                        uploadedMediaBytes = uploaded.bytes
+                        videoBase64 = ""
+                        imageBase64 = ""
                         mediaType = FeedMediaType.VIDEO
                     }
                     .onFailure { err ->
-                        statusError = err.localizedMessage ?: trText(appLanguage, "Could not prepare selected video clip.", "Impossible de préparer la vidéo.", "تعذر تجهيز مقطع الفيديو المختار.")
+                        statusError = err.localizedMessage ?: trText(
+                            appLanguage,
+                            "Could not upload video to Cloudinary.",
+                            "Impossible d'envoyer la vidéo vers Cloudinary.",
+                            "تعذر رفع الفيديو إلى Cloudinary."
+                        )
                     }
-                isCompressing = false
+                isUploadingMedia = false
             }
         }
     }
@@ -2044,14 +2166,14 @@ private fun FeedPostEditorDialog(
                         FilterChip(
                             selected = mediaType == type,
                             onClick = {
+                                val changed = mediaType != type
                                 mediaType = type
                                 statusError = null
-                                if (type == FeedMediaType.NONE) {
+                                if (type == FeedMediaType.NONE || changed) {
                                     mediaUrl = ""
                                     imageBase64 = ""
                                     videoBase64 = ""
-                                } else if (type != FeedMediaType.VIDEO) {
-                                    videoBase64 = ""
+                                    uploadedMediaBytes = 0L
                                 }
                             },
                             label = { Text(localizedFeedMediaType(type)) }
@@ -2066,38 +2188,79 @@ private fun FeedPostEditorDialog(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        enabled = !isCompressing,
+                        enabled = !isUploadingMedia,
                         modifier = Modifier.fillMaxWidth().testTag("pick_feed_photo_button")
                     ) {
-                        if (isCompressing) {
+                        if (isUploadingMedia) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isCompressing) tr("Optimizing photo...", "Optimisation de la photo...", "جاري تحسين الصورة...") else tr("Upload Photo from Device", "Importer une photo", "رفع صورة من الجهاز"))
+                        Text(
+                            if (isUploadingMedia) {
+                                tr("Uploading HD photo...", "Envoi HD en cours...", "جاري رفع الصورة بجودة عالية...")
+                            } else {
+                                tr("Upload HD Photo (Cloudinary)", "Envoyer une photo HD", "رفع صورة عالية الجودة")
+                            }
+                        )
                     }
-                    if (pickedPreview != null) {
-                        Image(
-                            bitmap = pickedPreview.asImageBitmap(),
-                            contentDescription = tr("Selected photo preview", "Aperçu photo", "معاينة الصورة"),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(140.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                        )
-                        TextButton(onClick = { imageBase64 = "" }) {
-                            Text(tr("Remove selected photo", "Retirer la photo", "إزالة الصورة"))
+                    when {
+                        MediaUtils.isCloudinaryUrl(mediaUrl) -> {
+                            AsyncImage(
+                                model = MediaUtils.optimizeCloudinaryUrl(mediaUrl),
+                                contentDescription = tr("Uploaded HD photo preview", "Aperçu photo HD", "معاينة الصورة"),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(150.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "HD photo ready on Cloudinary CDN",
+                                        "Photo HD prête sur Cloudinary CDN",
+                                        "الصورة جاهزة على Cloudinary"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                TextButton(onClick = {
+                                    mediaUrl = ""
+                                    uploadedMediaBytes = 0L
+                                }) {
+                                    Text(tr("Remove", "Retirer", "إزالة"))
+                                }
+                            }
                         }
-                    } else {
-                        OutlinedTextField(
-                            value = mediaUrl,
-                            onValueChange = { mediaUrl = it },
-                            label = { Text(tr("Or paste Image URL (https://...)", "Ou coller un lien d'image (https://...)", "أو الصق رابط الصورة (https://...)")) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                        pickedPreview != null -> {
+                            Image(
+                                bitmap = pickedPreview.asImageBitmap(),
+                                contentDescription = tr("Selected photo preview", "Aperçu photo", "معاينة الصورة"),
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(140.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            TextButton(onClick = { imageBase64 = "" }) {
+                                Text(tr("Remove selected photo", "Retirer la photo", "إزالة الصورة"))
+                            }
+                        }
+                        else -> {
+                            OutlinedTextField(
+                                value = mediaUrl,
+                                onValueChange = { mediaUrl = it },
+                                label = { Text(tr("Or paste Image URL (https://...)", "Ou coller un lien d'image (https://...)", "أو الصق رابط الصورة (https://...)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 } else if (mediaType == FeedMediaType.YOUTUBE) {
                     OutlinedTextField(
@@ -2115,55 +2278,99 @@ private fun FeedPostEditorDialog(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
                             )
                         },
-                        enabled = !isCompressing,
+                        enabled = !isUploadingMedia,
                         modifier = Modifier.fillMaxWidth().testTag("pick_feed_video_button")
                     ) {
-                        if (isCompressing) {
+                        if (isUploadingMedia) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Rounded.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                         }
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isCompressing) tr("Preparing video clip...", "Préparation de la vidéo...", "جاري تجهيز الفيديو...") else tr("Upload Video Clip (up to 330 KB)", "Importer un clip (max 330 Ko)", "رفع مقطع فيديو (حتى 330 ك.ب)"))
+                        Text(
+                            if (isUploadingMedia) {
+                                tr("Uploading HD video...", "Envoi vidéo HD...", "جاري رفع الفيديو...")
+                            } else {
+                                tr("Upload HD Video (up to 60 MB)", "Envoyer une vidéo HD (max 60 Mo)", "رفع فيديو عالي الجودة (حتى 60 م.ب)")
+                            }
+                        )
                     }
-                    if (videoBase64.isNotBlank()) {
-                        if (pickedPreview != null) {
-                            Image(
-                                bitmap = pickedPreview.asImageBitmap(),
-                                contentDescription = tr("Video frame preview", "Aperçu vidéo", "معاينة الفيديو"),
+                    when {
+                        MediaUtils.isCloudinaryUrl(mediaUrl) -> {
+                            AsyncImage(
+                                model = MediaUtils.cloudinaryVideoPosterUrl(mediaUrl),
+                                contentDescription = tr("Uploaded video preview", "Aperçu vidéo HD", "معاينة الفيديو"),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(120.dp)
+                                    .height(130.dp)
                                     .clip(RoundedCornerShape(10.dp))
                             )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = tr("Video clip ready (${videoBase64.length * 3 / 4096} KB)", "Clip prêt (${videoBase64.length * 3 / 4096} Ko)", "المقطع جاهز (${videoBase64.length * 3 / 4096} ك.ب)"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                            TextButton(onClick = {
-                                videoBase64 = ""
-                                imageBase64 = ""
-                            }) {
-                                Text(tr("Remove clip", "Retirer le clip", "إزالة المقطع"))
+                            val sizeLabel = if (uploadedMediaBytes > 0L) {
+                                " (${String.format(java.util.Locale.US, "%.1f", uploadedMediaBytes / (1024.0 * 1024.0))} MB)"
+                            } else ""
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = tr(
+                                        "HD video hosted on Cloudinary$sizeLabel",
+                                        "Vidéo HD hébergée sur Cloudinary$sizeLabel",
+                                        "الفيديو جاهز على Cloudinary$sizeLabel"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                TextButton(onClick = {
+                                    mediaUrl = ""
+                                    uploadedMediaBytes = 0L
+                                }) {
+                                    Text(tr("Remove", "Retirer", "إزالة"))
+                                }
                             }
                         }
-                    } else {
-                        OutlinedTextField(
-                            value = mediaUrl,
-                            onValueChange = { mediaUrl = it },
-                            label = { Text(tr("Or paste Video URL (https://...mp4)", "Ou coller un lien vidéo (https://...mp4)", "أو الصق رابط الفيديو (https://...mp4)")) },
-                            singleLine = true,
-                            isError = mediaUrl.isNotBlank() && !urlValid,
-                            modifier = Modifier.fillMaxWidth().testTag("video_url_input")
-                        )
+                        videoBase64.isNotBlank() -> {
+                            if (pickedPreview != null) {
+                                Image(
+                                    bitmap = pickedPreview.asImageBitmap(),
+                                    contentDescription = tr("Video frame preview", "Aperçu vidéo", "معاينة الفيديو"),
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(120.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = tr("Video clip ready (${videoBase64.length * 3 / 4096} KB)", "Clip prêt (${videoBase64.length * 3 / 4096} Ko)", "المقطع جاهز (${videoBase64.length * 3 / 4096} ك.ب)"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                TextButton(onClick = {
+                                    videoBase64 = ""
+                                    imageBase64 = ""
+                                }) {
+                                    Text(tr("Remove clip", "Retirer le clip", "إزالة المقطع"))
+                                }
+                            }
+                        }
+                        else -> {
+                            OutlinedTextField(
+                                value = mediaUrl,
+                                onValueChange = { mediaUrl = it },
+                                label = { Text(tr("Or paste Video URL (https://...mp4)", "Ou coller un lien vidéo (https://...mp4)", "أو الصق رابط الفيديو (https://...mp4)")) },
+                                singleLine = true,
+                                isError = mediaUrl.isNotBlank() && !urlValid,
+                                modifier = Modifier.fillMaxWidth().testTag("video_url_input")
+                            )
+                        }
                     }
                 }
 
@@ -2203,9 +2410,14 @@ private fun FeedPostEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSubmit(title, content, category, mediaType, mediaUrl, imageBase64, videoBase64)
+                    val normalizedUrl = if (mediaType == FeedMediaType.IMAGE || mediaType == FeedMediaType.VIDEO) {
+                        MediaUtils.optimizeCloudinaryUrl(mediaUrl.trim())
+                    } else {
+                        mediaUrl.trim()
+                    }
+                    onSubmit(title, content, category, mediaType, normalizedUrl, imageBase64, videoBase64)
                 },
-                enabled = content.trim().length >= 5 && !isDrafting && !isCompressing && urlValid,
+                enabled = content.trim().length >= 5 && !isDrafting && !isUploadingMedia && urlValid,
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("submit_feed_post_button")
             ) {

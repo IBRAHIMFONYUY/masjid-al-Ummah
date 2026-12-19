@@ -182,10 +182,12 @@ fun FeedHeroBanner(
     title: String,
     subtitle: String,
     livePostCount: Int,
+    unreadNotificationCount: Int = 0,
     searchQuery: String,
     isSearchExpanded: Boolean,
     onToggleSearch: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onOpenNotifications: () -> Unit = {},
     onOpenGemini: () -> Unit
 ) {
     val pulse = rememberInfiniteTransition(label = "liveDot")
@@ -268,6 +270,35 @@ fun FeedHeroBanner(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box {
+                            IconButton(
+                                onClick = onOpenNotifications,
+                                modifier = Modifier.testTag("feed_notifications_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = tr("Notifications", "Notifications", "الإشعارات"),
+                                    tint = Color.White
+                                )
+                            }
+                            if (unreadNotificationCount > 0) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = ChampagneGold,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 6.dp, end = 6.dp)
+                                ) {
+                                    Text(
+                                        text = if (unreadNotificationCount > 9) "9+" else "$unreadNotificationCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ChampagneGoldInk,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                    )
+                                }
+                            }
+                        }
                         IconButton(
                             onClick = onToggleSearch,
                             modifier = Modifier.testTag("feed_search_toggle_button")

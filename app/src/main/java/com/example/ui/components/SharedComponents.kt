@@ -68,9 +68,36 @@ fun formatMoney(amount: Double, currencyCode: String): String {
 fun currencyDisplaySymbol(currencyCode: String): String =
     if (currencyCode.equals("XAF", ignoreCase = true)) "FCFA" else "USD"
 
+data class ZakatBreakdown(
+    val netZakatable: Double,
+    val meetsNisab: Boolean,
+    val zakatDue: Double
+)
+
+fun computeZakatBreakdown(
+    cash: Double,
+    goldAndSilver: Double,
+    investments: Double,
+    debts: Double,
+    nisabAmount: Double
+): ZakatBreakdown {
+    val safeCash = cash.coerceAtLeast(0.0)
+    val safeGold = goldAndSilver.coerceAtLeast(0.0)
+    val safeInvest = investments.coerceAtLeast(0.0)
+    val safeDebts = debts.coerceAtLeast(0.0)
+    val netZakatable = (safeCash + safeGold + safeInvest - safeDebts).coerceAtLeast(0.0)
+    val meetsNisab = netZakatable >= nisabAmount
+    val zakatDue = if (meetsNisab) netZakatable * 0.025 else 0.0
+    return ZakatBreakdown(
+        netZakatable = netZakatable,
+        meetsNisab = meetsNisab,
+        zakatDue = zakatDue
+    )
+}
+
 fun extractTransactionRef(receiptText: String): String {
     val patterns = listOf(
-        Regex("""(?:TxID|Txn|TXN|Ref|ID|Transaction\s*ID|Financial\s*Transaction\s*Id)\s*[:#\-]?\s*([A-Za-z0-9.\-]{5,32})""", RegexOption.IGNORE_CASE),
+        Regex("""\b(?:TxID|Txn|TXN|Ref|ID|Transaction\s*ID|Financial\s*Transaction\s*Id)\b\s*[:#\-]?\s*([A-Za-z0-9.\-]{5,32})""", RegexOption.IGNORE_CASE),
         Regex("""\b([A-Z]{2}\d{6}\.\d{4}\.[A-Z0-9]{4,10})\b"""),
         Regex("""\b(\d{8,16})\b""")
     )

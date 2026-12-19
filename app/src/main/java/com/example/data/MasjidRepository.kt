@@ -9,6 +9,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -118,6 +119,28 @@ class MasjidRepository(
                 }
                 .logAndRethrow(uid, OperationType.LIST, "feedPosts")
         )
+    }
+
+    suspend fun refreshFeedPosts(): Result<List<FeedPost>> {
+        val path = "feedPosts"
+        return try {
+            requireUserId()
+            val snap = db.collection("feedPosts")
+                .whereEqualTo("visibility", "PUBLIC")
+                .get(Source.SERVER)
+                .await()
+            val posts = snap.toObjects(FeedPost::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.createdAt?.seconds ?: 0L }
+            runCatching {
+                localDao?.replaceFeedPosts(posts.map { it.toCachedEntity() })
+            }
+            Result.success(posts)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
+        }
     }
 
     fun observePostLikedByMe(postId: String): Flow<Boolean> = flow {
@@ -279,7 +302,11 @@ class MasjidRepository(
         }
     }
 
-    suspend fun toggleLikePost(postId: String, currentlyLiked: Boolean): Result<Unit> {
+    suspend fun toggleLikePost(
+        postId: String,
+        currentlyLiked: Boolean,
+        actorName: String = "Community Member"
+    ): Result<Unit> {
         val path = "feedPosts/$postId"
         return try {
             val uid = requireUserId()
@@ -306,6 +333,23 @@ class MasjidRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+                runCatching {
+                    val postSnap = postRef.get().await()
+                    val authorId = postSnap.getString("authorId").orEmpty()
+                    val postTitle = postSnap.getString("title").orEmpty()
+                        .ifBlank { postSnap.getString("content").orEmpty().take(70) }
+                    if (authorId.isNotBlank() && authorId != uid) {
+                        val safeActor = actorName.trim().ifBlank { "Community Member" }.take(60)
+                        createNotificationForUser(
+                            targetUserId = authorId,
+                            actorName = safeActor,
+                            type = AppNotificationType.POST_LIKE,
+                            title = "$safeActor liked your post",
+                            body = postTitle.ifBlank { "Your Islamic Feed reminder received a new like." },
+                            targetRefId = postId
+                        )
+                    }
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -331,10 +375,11 @@ class MasjidRepository(
 
             val postRef = db.collection("feedPosts").document(postId)
             val commentRef = postRef.collection("comments").document()
+            val safeAuthor = authorName.trim().take(80).ifEmpty { "Community Member" }
             val payload = mutableMapOf<String, Any>(
                 "postId" to postId,
                 "authorId" to uid,
-                "authorName" to authorName.trim().take(80).ifEmpty { "Community Member" },
+                "authorName" to safeAuthor,
                 "text" to clean,
                 "likeCount" to 0L,
                 "dateLabel" to todayLabel(),
@@ -353,6 +398,37 @@ class MasjidRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+
+            runCatching {
+                val notified = mutableSetOf(uid)
+                if (parentCommentId.isNotBlank()) {
+                    val parentSnap = postRef.collection("comments").document(parentCommentId).get().await()
+                    val parentAuthorId = parentSnap.getString("authorId").orEmpty()
+                    if (parentAuthorId.isNotBlank() && notified.add(parentAuthorId)) {
+                        createNotificationForUser(
+                            targetUserId = parentAuthorId,
+                            actorName = safeAuthor,
+                            type = AppNotificationType.COMMENT_REPLY,
+                            title = "$safeAuthor replied to your comment",
+                            body = clean.take(160),
+                            targetRefId = postId
+                        )
+                    }
+                }
+                val postSnap = postRef.get().await()
+                val postAuthorId = postSnap.getString("authorId").orEmpty()
+                if (postAuthorId.isNotBlank() && notified.add(postAuthorId)) {
+                    val actionWord = if (parentCommentId.isNotBlank()) "replied on your post" else "commented on your post"
+                    createNotificationForUser(
+                        targetUserId = postAuthorId,
+                        actorName = safeAuthor,
+                        type = AppNotificationType.COMMENT_REPLY,
+                        title = "$safeAuthor $actionWord",
+                        body = clean.take(160),
+                        targetRefId = postId
+                    )
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1775,6 +1851,19 @@ class MasjidRepository(
                         ).await()
                 }
             }
+            val finalNote = reviewNote.trim().take(400).ifEmpty { "Payment verified. JazakAllah Khair!" }
+            if (donation.userId.isNotBlank()) {
+                runCatching {
+                    createNotificationForUser(
+                        targetUserId = donation.userId,
+                        actorName = "Baitul Mal",
+                        type = AppNotificationType.DONATION_STATUS,
+                        title = "Donation Verified · JazakAllah Khair",
+                        body = finalNote,
+                        targetRefId = donation.id
+                    )
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1791,15 +1880,29 @@ class MasjidRepository(
         val path = "donations/${donation.id}"
         return try {
             val reviewerUid = requireUserId()
+            val finalNote = reviewNote.trim().take(400)
+                .ifEmpty { "Receipt could not be verified. Please double-check the SMS message or contact Baitul Mal." }
             db.collection("donations").document(donation.id)
                 .update(
                     mapOf(
                         "status" to "REJECTED",
-                        "reviewNote" to reviewNote.trim().take(400).ifEmpty { "Receipt could not be verified. Please double-check the SMS message or contact Baitul Mal." },
+                        "reviewNote" to finalNote,
                         "reviewedBy" to reviewerUid,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            if (donation.userId.isNotBlank()) {
+                runCatching {
+                    createNotificationForUser(
+                        targetUserId = donation.userId,
+                        actorName = "Baitul Mal",
+                        type = AppNotificationType.DONATION_STATUS,
+                        title = "Receipt Review Update",
+                        body = finalNote,
+                        targetRefId = donation.id
+                    )
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2851,6 +2954,19 @@ class MasjidRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            if (targetUserId.isNotBlank()) {
+                runCatching {
+                    val responder = repliedByName.trim().ifBlank { "Imam / Scholar" }.take(80)
+                    createNotificationForUser(
+                        targetUserId = targetUserId,
+                        actorName = responder,
+                        type = AppNotificationType.IMAM_REPLY,
+                        title = "Response from $responder",
+                        body = imamReply.trim().ifBlank { scheduledSlot.ifBlank { "Your Imam Q&A / counseling request was updated." } }.take(180),
+                        targetRefId = requestId
+                    )
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2876,6 +2992,190 @@ class MasjidRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- In-App Notifications Inbox ---
+
+    fun observeMyNotifications(): Flow<List<AppNotification>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("users").document(uid).collection("notifications")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(AppNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "users/$uid/notifications")
+        )
+    }
+
+    suspend fun createNotificationForUser(
+        targetUserId: String,
+        actorName: String,
+        type: AppNotificationType,
+        title: String,
+        body: String,
+        targetRefId: String = "",
+        deterministicId: String = ""
+    ): Result<Unit> {
+        val cleanTarget = targetUserId.trim()
+        if (cleanTarget.isBlank()) return Result.success(Unit)
+        val path = "users/$cleanTarget/notifications"
+        return try {
+            val uid = requireUserId()
+            val safeTitle = title.trim().ifBlank { "Masjidul Umar Update" }.take(120)
+            val safeBody = body.trim().ifBlank { "You have a new community update." }.take(500)
+            val notifCollection = db.collection("users").document(cleanTarget).collection("notifications")
+            val docRef = if (deterministicId.isNotBlank()) {
+                val safeDocId = deterministicId.replace(Regex("[^A-Za-z0-9_-]"), "_").take(80)
+                val ref = notifCollection.document(safeDocId)
+                if (ref.get().await().exists()) return Result.success(Unit)
+                ref
+            } else {
+                notifCollection.document()
+            }
+            val payload = mutableMapOf<String, Any>(
+                "targetUserId" to cleanTarget,
+                "actorId" to uid,
+                "actorName" to actorName.trim().ifBlank { "Community Member" }.take(80),
+                "type" to type.name,
+                "title" to if (safeTitle.length >= 2) safeTitle else "$safeTitle ",
+                "body" to if (safeBody.length >= 2) safeBody else "$safeBody ",
+                "read" to false,
+                "dateLabel" to todayLabel().take(40),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (targetRefId.isNotBlank()) {
+                payload["targetRefId"] = targetRefId.trim().take(128)
+            }
+            docRef.set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markNotificationRead(notificationId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid/notifications/$notificationId"
+        return try {
+            db.collection("users").document(uid)
+                .collection("notifications").document(notificationId)
+                .update(
+                    mapOf(
+                        "read" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markAllNotificationsRead(unreadIds: List<String>): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        if (unreadIds.isEmpty()) return Result.success(Unit)
+        return try {
+            unreadIds.chunked(250).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { id ->
+                    val ref = db.collection("users").document(uid).collection("notifications").document(id)
+                    batch.update(
+                        ref,
+                        mapOf(
+                            "read" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "users/$uid/notifications")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNotification(notificationId: String): Result<Unit> {
+        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
+        val path = "users/$uid/notifications/$notificationId"
+        return try {
+            db.collection("users").document(uid)
+                .collection("notifications").document(notificationId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Google Play Compliant Account & User Data Deletion ---
+
+    suspend fun deleteAccountAndData(context: Context): Result<Unit> {
+        val user = auth.currentUser ?: return Result.failure(IllegalStateException("No signed-in user."))
+        val uid = user.uid
+        return try {
+            runCatching { FcmTokenManager.clearOnSignOut(context.applicationContext, this) }
+
+            val userSubcollections = listOf(
+                "private",
+                "enrollments",
+                "attendance",
+                "rsvps",
+                "serviceRequests",
+                "academyProgress",
+                "quranBookmarks",
+                "fcmTokens",
+                "fastingLogs",
+                "habitLogs",
+                "imamRequests",
+                "notifications"
+            )
+            for (sub in userSubcollections) {
+                runCatching {
+                    val docs = db.collection("users").document(uid).collection(sub).get().await()
+                    docs.documents.chunked(250).forEach { chunk ->
+                        val batch = db.batch()
+                        chunk.forEach { batch.delete(it.reference) }
+                        batch.commit().await()
+                    }
+                }
+            }
+
+            runCatching { db.collection("adminRequests").document(uid).delete().await() }
+            runCatching { db.collection("users").document(uid).delete().await() }
+
+            runCatching {
+                localDao?.clearFeedPosts()
+                localDao?.clearPrayerTimes()
+            }
+            runCatching {
+                PrayerTimesService(context.applicationContext).clearAllLocalPrefs()
+            }
+
+            user.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$uid")
             Result.failure(e)
         }
     }

@@ -53,6 +53,8 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MenuBook
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Phone
@@ -71,6 +73,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilterChip
@@ -120,12 +123,14 @@ import com.example.data.AnnouncementCategory
 import com.example.data.EventCategory
 import com.example.data.LivePrayerData
 import com.example.data.LocalAppLanguage
+import com.example.data.LocationHelper
 import com.example.data.MemberRole
 import com.example.data.MosqueEvent
 import com.example.data.MosqueInfoData
 import com.example.data.NextPrayerCountdown
 import com.example.data.NotificationHelper
 import com.example.data.QiblaCalculator
+import com.example.data.TravelingCityPreset
 import com.example.data.UiState
 import com.example.data.tr
 import com.example.data.trText
@@ -166,6 +171,8 @@ fun HomeScreen(
     val adhkarAlertsEnabled by viewModel.adhkarAlertsEnabled.collectAsStateWithLifecycle()
     val dawahAlertsEnabled by viewModel.dawahAlertsEnabled.collectAsStateWithLifecycle()
     val currentRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
+    val unreadNotifications by viewModel.unreadNotificationCount.collectAsStateWithLifecycle()
+    val isLocatingGps by viewModel.isLocatingGps.collectAsStateWithLifecycle()
 
     var showAnnouncementDialog by remember { mutableStateOf(false) }
     var editingAnnouncement by remember { mutableStateOf<Announcement?>(null) }
@@ -185,6 +192,7 @@ fun HomeScreen(
     var showCalendarSheet by remember { mutableStateOf(false) }
     var showRamadanSheet by remember { mutableStateOf(false) }
     var showImamInboxSheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -216,6 +224,8 @@ fun HomeScreen(
                 MosqueHeroBanner(
                     userName = viewModel.currentUserName,
                     role = currentRole,
+                    unreadNotificationCount = unreadNotifications,
+                    onOpenNotifications = { showNotificationsSheet = true },
                     onOpenGemini = onOpenGemini,
                     onOpenBaitulMal = onOpenBaitulMal
                 )
@@ -478,6 +488,7 @@ fun HomeScreen(
                                         currentlyJoined = joinedTargetIds.contains(event.id)
                                     )
                                 },
+                                onScheduleReminder = { viewModel.scheduleEventReminder(event) },
                                 onEdit = { editingEvent = event },
                                 onToggleClose = {
                                     val next = if (event.status == "CLOSED") "ACTIVE" else "CLOSED"
@@ -683,6 +694,18 @@ fun HomeScreen(
         EditPrayerLocationDialog(
             initialCity = livePrayerData.city,
             initialCountry = livePrayerData.country,
+            activeLatitude = livePrayerData.latitude,
+            activeLongitude = livePrayerData.longitude,
+            isLocatingGps = isLocatingGps,
+            onUseGps = {
+                viewModel.refreshPrayerTimesWithGps {
+                    showLocationDialog = false
+                }
+            },
+            onSelectPreset = { preset ->
+                viewModel.refreshPrayerTimesWithPreset(preset)
+                showLocationDialog = false
+            },
             onDismiss = { showLocationDialog = false },
             onSave = { city, country ->
                 viewModel.refreshPrayerTimes(city, country)
@@ -732,12 +755,21 @@ fun HomeScreen(
             onDismiss = { showImamInboxSheet = false }
         )
     }
+
+    if (showNotificationsSheet) {
+        NotificationsSheet(
+            viewModel = viewModel,
+            onDismiss = { showNotificationsSheet = false }
+        )
+    }
 }
 
 @Composable
 private fun MosqueHeroBanner(
     userName: String,
     role: MemberRole,
+    unreadNotificationCount: Int,
+    onOpenNotifications: () -> Unit,
     onOpenGemini: () -> Unit,
     onOpenBaitulMal: () -> Unit
 ) {
@@ -780,19 +812,70 @@ private fun MosqueHeroBanner(
                 .padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 20.dp)
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoBadge(
-                    label = stringResource(R.string.home_greeting_format, userName.substringBefore(' ')),
-                    containerColor = EmeraldGlassButton,
-                    contentColor = Color.White
-                )
-                InfoBadge(
-                    label = localizedMemberRoleLabel(role),
-                    containerColor = if (role.isStaff) ChampagneGold else EmeraldGlassButton,
-                    contentColor = if (role.isStaff) ChampagneGoldInk else ChampagneGold
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    InfoBadge(
+                        label = stringResource(R.string.home_greeting_format, userName.substringBefore(' ')),
+                        containerColor = EmeraldGlassButton,
+                        contentColor = Color.White
+                    )
+                    InfoBadge(
+                        label = localizedMemberRoleLabel(role),
+                        containerColor = if (role.isStaff) ChampagneGold else EmeraldGlassButton,
+                        contentColor = if (role.isStaff) ChampagneGoldInk else ChampagneGold
+                    )
+                }
+
+                Surface(
+                    onClick = onOpenNotifications,
+                    shape = RoundedCornerShape(50),
+                    color = EmeraldGlassButton,
+                    border = BorderStroke(
+                        1.dp,
+                        if (unreadNotificationCount > 0) ChampagneGold else Color.White.copy(alpha = 0.25f)
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("home_notifications_button")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (unreadNotificationCount > 0) {
+                                Icons.Rounded.NotificationsActive
+                            } else {
+                                Icons.Rounded.Notifications
+                            },
+                            contentDescription = tr("Open notifications", "Ouvrir les notifications", "فتح الإشعارات"),
+                            tint = if (unreadNotificationCount > 0) ChampagneGold else Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        if (unreadNotificationCount > 0) {
+                            Surface(
+                                shape = CircleShape,
+                                color = ChampagneGold
+                            ) {
+                                Text(
+                                    text = if (unreadNotificationCount > 99) "99+" else "$unreadNotificationCount",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ChampagneGoldInk,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
             Text(
@@ -1430,26 +1513,127 @@ private fun PrayerScheduleCard(
 private fun EditPrayerLocationDialog(
     initialCity: String,
     initialCountry: String,
+    activeLatitude: Double,
+    activeLongitude: Double,
+    isLocatingGps: Boolean,
+    onUseGps: () -> Unit,
+    onSelectPreset: (TravelingCityPreset) -> Unit,
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val context = LocalContext.current
     var city by remember { mutableStateOf(initialCity) }
     var country by remember { mutableStateOf(initialCountry) }
+    val deniedMessage = tr(
+        "Location permission denied. Pick a traveling city or type your city below.",
+        "Autorisation refusée. Choisissez une ville ou saisissez-la ci-dessous.",
+        "تم رفض إذن الموقع. اختر مدينة سفر أو اكتب مدينتك أدناه."
+    )
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            onUseGps()
+        } else {
+            Toast.makeText(context, deniedMessage, Toast.LENGTH_SHORT).show()
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(tr("Prayer Times Location", "Localisation des prières", "موقع أوقات الصلاة"), style = MaterialTheme.typography.headlineSmall) },
+        title = {
+            Text(
+                text = tr("Prayer & Qibla Location", "Localisation Prières & Qibla", "موقع الصلاة والقبلة"),
+                style = MaterialTheme.typography.headlineSmall
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Text(
                     text = tr(
-                        "Times are fetched live from Aladhan API and cached automatically for offline use.",
-                        "Les horaires sont récupérés en direct via l'API Aladhan et enregistrés hors ligne.",
-                        "يتم جلب المواقيت مباشرة من Aladhan وحفظها تلقائيًا للاستخدام دون إنترنت."
+                        "Use approximate GPS while traveling or pick a city to update both prayer times and your Qibla direction.",
+                        "Utilisez le GPS approximatif en voyage ou choisissez une ville pour mettre à jour les horaires et la Qibla.",
+                        "استخدم الموقع التقريبي أثناء السفر أو اختر مدينة لتحديث أوقات الصلاة واتجاه القبلة."
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            "%s: %s, %s (%.2f°, %.2f°)",
+                            tr("Active", "Actif", "النشط"),
+                            initialCity,
+                            initialCountry,
+                            activeLatitude,
+                            activeLongitude
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+
+                FilledTonalButton(
+                    onClick = {
+                        if (LocationHelper.hasCoarseLocationPermission(context)) {
+                            onUseGps()
+                        } else {
+                            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+                        }
+                    },
+                    enabled = !isLocatingGps,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("use_gps_location_button")
+                ) {
+                    if (isLocatingGps) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("Detecting city...", "Détection en cours...", "جارٍ تحديد الموقع..."))
+                    } else {
+                        Icon(Icons.Rounded.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(tr("Use Current GPS Location", "Utiliser ma position GPS", "استخدام موقعي الحالي (GPS)"))
+                    }
+                }
+
+                Text(
+                    text = tr("Traveling Cities Quick Picker", "Villes fréquentes", "اختيار سريع للمدن"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    LocationHelper.popularCities.forEach { preset ->
+                        FilterChip(
+                            selected = city.equals(preset.city, ignoreCase = true) &&
+                                country.equals(preset.country, ignoreCase = true),
+                            onClick = { onSelectPreset(preset) },
+                            label = { Text("${preset.city}, ${preset.country}") },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
+                    }
+                }
+
                 OutlinedTextField(
                     value = city,
                     onValueChange = { city = it },
@@ -1583,6 +1767,7 @@ private fun EventCard(
     joined: Boolean,
     isAdmin: Boolean,
     onToggleRsvp: () -> Unit,
+    onScheduleReminder: () -> Unit,
     onEdit: () -> Unit,
     onToggleClose: () -> Unit,
     onToggleArchive: () -> Unit,
@@ -1686,6 +1871,18 @@ private fun EventCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                    if (!isArchived && !isClosed) {
+                        IconButton(
+                            onClick = onScheduleReminder,
+                            modifier = Modifier.testTag("remind_event_${event.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsActive,
+                                contentDescription = tr("Set event reminder", "Définir un rappel", "ضبط تذكير للفعالية"),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                     }
                     when {
                         isArchived -> {
