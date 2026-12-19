@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Masjid Umar</string>
+    <string name="masjid_full_name">Masjidul Umar</string>
+    <string name="masjid_tagline">Culte · Madarassatu L-Ummah · Baitul Mal</string>
+    <string name="sign_in_with_google">Se connecter avec Google</string>
+    <string name="sign_out">Se déconnecter</string>
+    <string name="nav_home">Accueil</string>
+    <string name="nav_feed">Fil d\'actualité</string>
+    <string name="nav_programs">Académie</string>
+    <string name="nav_baitul_mal">Baitul Mal</string>
+    <string name="nav_manage">Gérer</string>
+    <string name="auth_welcome_title">Masjidul Umar</string>
+    <string name="auth_welcome_subtitle">Sous la direction de l\'Ameer Alhadji Joro Tume Mobtaru Fonyuy — un centre unifié pour la prière, la science islamique, les cérémonies et la gestion du Baitul Mal.</string>
+    <string name="masjid_leader_name">Ameer Alhadji Joro Tume Mobtaru Fonyuy</string>
+    <string name="masjid_address">Quartier Nkozoa Lac, Yaoundé, Cameroun (Plus Code: XG7Q+5J3)</string>
+    <string name="masjid_plus_code">XG7Q+5J3</string>
+    <string name="masjid_phone">+237 6 78 17 80 63</string>
+    <string name="masjid_email">info@almidrar.com</string>
+    <string name="masjid_social">Page Facebook de Masjid Al-Ummah</string>
+    <string name="masjid_hours">Ouvert 24h/24 · Heures de pointe : Maghrib, Isha &amp; Jumu\'ah</string>
+    <string name="error_generic">Une erreur s\'est produite. Veuillez réessayer.</string>
+</resources>

@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">مسجد عمر</string>
+    <string name="masjid_full_name">مسجد عمر بن الخطاب</string>
+    <string name="masjid_tagline">العبادة · مدرسة الأمة · بيت المال</string>
+    <string name="sign_in_with_google">تسجيل الدخول بواسطة جوجل</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_feed">المنشورات</string>
+    <string name="nav_programs">الأكاديمية</string>
+    <string name="nav_baitul_mal">بيت المال</string>
+    <string name="nav_manage">الإدارة</string>
+    <string name="auth_welcome_title">مسجد عمر</string>
+    <string name="auth_welcome_subtitle">بإشراف الأمير الحاج جورو تومه موبتارو فونيوي — منصة رقمية موحدة للصلوات والعلوم الإسلامية والمناسبات وشؤون بيت المال.</string>
+    <string name="masjid_leader_name">الأمير الحاج جورو تومه موبتارو فونيوي</string>
+    <string name="masjid_address">منطقة نكوزوا لاك، ياوندي، الكاميرون</string>
+    <string name="masjid_plus_code">XG7Q+5J3</string>
+    <string name="masjid_phone">+237 6 78 17 80 63</string>
+    <string name="masjid_email">info@almidrar.com</string>
+    <string name="masjid_social">صفحة الفيسبوك الرسمية</string>
+    <string name="masjid_hours">مفتوح على مدار الساعة · أوقات الذروة: المغرب والعشاء والجمعة</string>
+    <string name="error_generic">حدث خطأ ما. يرجى المحاولة مرة أخرى.</string>
+</resources>
