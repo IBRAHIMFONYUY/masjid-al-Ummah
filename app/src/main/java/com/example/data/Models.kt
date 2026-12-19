@@ -237,6 +237,9 @@ data class FeedComment(
     val authorId: String = "",
     val authorName: String = "",
     val text: String = "",
+    val parentCommentId: String = "",
+    val replyToName: String = "",
+    val likeCount: Long = 0L,
     val dateLabel: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
@@ -600,3 +603,135 @@ data class AdminAccessRequest(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+// --- Khutbah / Lecture Audio Archive ---
+
+enum class KhutbahCategory(val label: String) {
+    JUMUAH("Jumu'ah"),
+    TAFSIR("Tafsir"),
+    FIQH("Fiqh"),
+    SEERAH("Seerah"),
+    YOUTH("Youth"),
+    RAMADAN("Ramadan");
+
+    companion object {
+        fun safeValueOf(raw: String?): KhutbahCategory =
+            entries.firstOrNull { it.name == raw } ?: JUMUAH
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class KhutbahRecording(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val speaker: String = "",
+    val category: String = "JUMUAH",
+    val summary: String = "",
+    val audioUrl: String = "",
+    val durationLabel: String = "",
+    val dateLabel: String = "",
+    val visibility: String = "PUBLIC",
+    val authorId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+// --- Ramadan & Personal Habit Tracker ---
+
+enum class FastingStatus(val label: String) {
+    COMPLETED("Fasted"),
+    QADA("Qada (Missed)"),
+    MADE_UP("Qada Made Up"),
+    SUNNAH("Sunnah Fast");
+
+    companion object {
+        fun safeValueOf(raw: String?): FastingStatus =
+            entries.firstOrNull { it.name == raw } ?: COMPLETED
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class FastingLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = "",
+    val status: String = "COMPLETED",
+    val note: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class HabitLog(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val dateKey: String = "",
+    val quranRead: Boolean = false,
+    val hifzDone: Boolean = false,
+    val prayersDone: Boolean = false,
+    val adhkarDone: Boolean = false,
+    val xpEarned: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+// --- Private Imam Q&A & Counseling Requests ---
+
+enum class ImamRequestType(val label: String) {
+    FATWA_QA("Religious Q&A"),
+    COUNSELING("Book Counseling");
+
+    companion object {
+        fun safeValueOf(raw: String?): ImamRequestType =
+            entries.firstOrNull { it.name == raw } ?: FATWA_QA
+    }
+}
+
+enum class ImamRequestTopic(val label: String) {
+    WORSHIP("Worship"),
+    FAMILY("Family"),
+    MARRIAGE("Marriage"),
+    YOUTH("Youth"),
+    FINANCE("Finance"),
+    NEW_MUSLIM("New Muslim"),
+    GENERAL("General");
+
+    companion object {
+        fun safeValueOf(raw: String?): ImamRequestTopic =
+            entries.firstOrNull { it.name == raw } ?: GENERAL
+    }
+}
+
+enum class ImamRequestStatus(val label: String) {
+    SUBMITTED("Submitted"),
+    ANSWERED("Answered"),
+    SCHEDULED("Scheduled"),
+    CLOSED("Closed");
+
+    companion object {
+        fun safeValueOf(raw: String?): ImamRequestStatus =
+            entries.firstOrNull { it.name == raw } ?: SUBMITTED
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ImamRequest(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val senderName: String = "",
+    val requestType: String = "FATWA_QA",
+    val topic: String = "GENERAL",
+    val subject: String = "",
+    val message: String = "",
+    val preferredDate: String = "",
+    val preferredTime: String = "",
+    val anonymous: Boolean = false,
+    val status: String = "SUBMITTED",
+    val imamReply: String = "",
+    val repliedByName: String = "",
+    val scheduledSlot: String = "",
+    val dateLabel: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)

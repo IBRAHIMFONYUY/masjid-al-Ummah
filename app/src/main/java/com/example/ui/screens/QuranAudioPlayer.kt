@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.QuranAyah
 import com.example.data.QuranBookmark
 import com.example.data.QuranReciter
+import com.example.data.tr
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -92,6 +93,7 @@ data class QuranAudioUiState(
     val playbackSpeed: Float = 1.0f,
     val repeatMode: QuranRepeatMode = QuranRepeatMode.AUTO_NEXT,
     val reciter: QuranReciter = QuranReciter.ALAFASY,
+    val isOfflinePlayback: Boolean = false,
     val errorMessage: String? = null
 ) {
     val isActive: Boolean get() = currentAyah != null
@@ -102,6 +104,7 @@ data class QuranAudioUiState(
 class QuranAudioController(
     private val scope: CoroutineScope,
     initialReciter: QuranReciter,
+    private val localAudioResolver: ((reciter: QuranReciter, surahNumber: Int, globalNumber: Int) -> java.io.File?)? = null,
     private val onAyahChanged: ((surahNumber: Int, surahName: String, ayahNumber: Int, isAutoAdvance: Boolean) -> Unit)? = null
 ) {
     var uiState by mutableStateOf(QuranAudioUiState(reciter = initialReciter))
@@ -303,7 +306,9 @@ class QuranAudioController(
         stopProgressTicker()
         releasePlayer()
         attemptedFallback = isFallback
-        val streamUrl = ayah.audioUrlFor(reciterToUse)
+        val localFile = localAudioResolver?.invoke(reciterToUse, surahNumber, ayah.globalNumber)
+        val isLocal = localFile != null && localFile.exists() && localFile.length() > 1024L
+        val streamUrl = if (isLocal && localFile != null) localFile.absolutePath else ayah.audioUrlFor(reciterToUse)
 
         uiState = uiState.copy(
             currentAyah = ayah,
@@ -313,6 +318,7 @@ class QuranAudioController(
             isBuffering = true,
             positionMs = 0,
             durationMs = 0,
+            isOfflinePlayback = isLocal,
             errorMessage = if (isFallback) "Using Alafasy fallback for this ayah" else null
         )
         onAyahChanged?.invoke(surahNumber, surahName, ayah.numberInSurah, isAutoAdvance)
@@ -398,7 +404,7 @@ class QuranAudioController(
 
     private fun applyPlaybackSpeed(player: MediaPlayer, speed: Float) {
         runCatching {
-            val params: PlaybackParams = player.playbackParams ?: PlaybackParams()
+            val params: PlaybackParams = player.playbackParams
             player.playbackParams = params.setSpeed(speed)
         }
     }
@@ -439,12 +445,18 @@ class QuranAudioController(
 @Composable
 fun rememberQuranAudioController(
     reciter: QuranReciter,
+    localAudioResolver: ((reciter: QuranReciter, surahNumber: Int, globalNumber: Int) -> java.io.File?)? = null,
     onAyahChanged: ((surahNumber: Int, surahName: String, ayahNumber: Int, isAutoAdvance: Boolean) -> Unit)? = null
 ): QuranAudioController {
     val scope = rememberCoroutineScope()
     val latestOnAyahChanged by rememberUpdatedState(onAyahChanged)
+    val latestResolver by rememberUpdatedState(localAudioResolver)
     val controller = remember {
-        QuranAudioController(scope, reciter) { surahNum, surahName, ayahNum, isAutoAdvance ->
+        QuranAudioController(
+            scope = scope,
+            initialReciter = reciter,
+            localAudioResolver = { r, s, g -> latestResolver?.invoke(r, s, g) }
+        ) { surahNum, surahName, ayahNum, isAutoAdvance ->
             latestOnAyahChanged?.invoke(surahNum, surahName, ayahNum, isAutoAdvance)
         }
     }
@@ -512,7 +524,7 @@ fun QuranMiniPlayerBar(
                         verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         Text(
-                            text = "${state.currentSurahName} · Ayah ${ayah.numberInSurah}",
+                            text = "${state.currentSurahName} · ${tr("Ayah", "Verset", "آية")} ${ayah.numberInSurah}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -520,7 +532,9 @@ fun QuranMiniPlayerBar(
                         )
                         Text(
                             text = state.errorMessage ?: when {
-                                state.isBuffering -> "Buffering ${state.reciter.shortName}..."
+                                state.isBuffering -> if (state.isOfflinePlayback) tr("Loading offline audio...", "Chargement hors ligne...", "جارٍ تحميل الصوت المحلي...")
+                                else tr("Buffering ${state.reciter.shortName}...", "Chargement ${state.reciter.shortName}...", "جارٍ التحميل ${state.reciter.shortName}...")
+                                state.isOfflinePlayback -> "${state.reciter.shortName} · ${tr("Offline", "Hors ligne", "دون إنترنت")} · ${state.repeatMode.label}"
                                 else -> "${state.reciter.shortName} · ${state.repeatMode.label}"
                             },
                             style = MaterialTheme.typography.labelSmall,
@@ -537,7 +551,7 @@ fun QuranMiniPlayerBar(
                         onClick = onOpenCurrentSurah,
                         modifier = Modifier.testTag("mini_player_open_surah")
                     ) {
-                        Text("View", style = MaterialTheme.typography.labelMedium)
+                        Text(tr("View", "Voir", "عرض"), style = MaterialTheme.typography.labelMedium)
                     }
                     IconButton(
                         onClick = { controller.stop() },
@@ -545,7 +559,7 @@ fun QuranMiniPlayerBar(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Stop and close player",
+                            contentDescription = tr("Stop and close player", "Fermer le lecteur", "إيقاف وإغلاق المشغل"),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -698,7 +712,8 @@ fun BookmarkAyahDialog(
         icon = { Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.secondary) },
         title = {
             Text(
-                text = if (isEditing) "Edit Ayah Bookmark" else "Bookmark Ayah",
+                text = if (isEditing) tr("Edit Ayah Bookmark", "Modifier le signet", "تعديل العلامة")
+                else tr("Bookmark Ayah", "Ajouter un signet", "حفظ علامة للآية"),
                 style = MaterialTheme.typography.titleLarge
             )
         },
@@ -714,7 +729,11 @@ fun BookmarkAyahDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Surah $surahNumber · $surahName · Ayah ${ayah.numberInSurah}",
+                            text = tr(
+                                "Surah $surahNumber · $surahName · Ayah ${ayah.numberInSurah}",
+                                "Sourate $surahNumber · $surahName · Verset ${ayah.numberInSurah}",
+                                "سورة $surahNumber · $surahName · الآية ${ayah.numberInSurah}"
+                            ),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -741,9 +760,9 @@ fun BookmarkAyahDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { if (it.length <= 300) note = it },
-                    label = { Text("Personal reflection / Tajweed note (optional)") },
-                    placeholder = { Text("e.g., Memorize for Jumu'ah, key lesson on patience...") },
-                    supportingText = { Text("${note.length}/300 · Synced across your devices") },
+                    label = { Text(tr("Personal reflection / Tajweed note (optional)", "Note personnelle / Tajweed (optionnel)", "ملاحظة تدبر أو تجويد (اختياري)")) },
+                    placeholder = { Text(tr("e.g., Memorize for Jumu'ah, key lesson on patience...", "ex. À mémoriser pour le Jumu'ah...", "مثال: للحفظ يوم الجمعة...")) },
+                    supportingText = { Text(tr("${note.length}/300 · Synced across your devices", "${note.length}/300 · Synchronisé", "${note.length}/300 · متزامن عبر أجهزتك")) },
                     minLines = 2,
                     maxLines = 4,
                     modifier = Modifier
@@ -764,7 +783,7 @@ fun BookmarkAyahDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Remove bookmark", color = MaterialTheme.colorScheme.error)
+                        Text(tr("Remove bookmark", "Supprimer le signet", "إزالة العلامة"), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
@@ -774,12 +793,12 @@ fun BookmarkAyahDialog(
                 onClick = { onSave(note.trim()) },
                 modifier = Modifier.testTag("save_bookmark_dialog_button")
             ) {
-                Text(if (isEditing) "Update" else "Save Bookmark")
+                Text(if (isEditing) tr("Update", "Mettre à jour", "تحديث") else tr("Save Bookmark", "Enregistrer", "حفظ العلامة"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(tr("Cancel", "Annuler", "إلغاء"))
             }
         }
     )
@@ -789,7 +808,7 @@ private fun formatAudioTime(ms: Int): String {
     val totalSeconds = (ms / 1000).coerceAtLeast(0)
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
+    return String.format(java.util.Locale.US, "%d:%02d", minutes, seconds)
 }
 
 private fun formatSpeedLabel(speed: Float): String = when (speed) {

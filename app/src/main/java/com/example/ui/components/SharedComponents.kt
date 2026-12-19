@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.tr
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.PI
@@ -239,7 +240,7 @@ data class FundSlice(
 fun FundDonutChart(
     slices: List<FundSlice>,
     totalLabel: String,
-    centerSubtitle: String = "Verified",
+    centerSubtitle: String = tr("Verified", "Vérifié", "موثّق"),
     currencyCode: String = "XAF",
     modifier: Modifier = Modifier
 ) {

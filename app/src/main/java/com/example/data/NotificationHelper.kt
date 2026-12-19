@@ -39,7 +39,7 @@ object NotificationHelper {
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channels = listOf(
                 NotificationChannel(
                     CHANNEL_PRAYERS,
@@ -149,7 +149,7 @@ object NotificationHelper {
         forceTomorrow: Boolean = false
     ) {
         val parsed = parse24Hour(adhan24h) ?: return
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val now = Calendar.getInstance()
 
         val triggerCal = Calendar.getInstance().apply {
@@ -183,16 +183,30 @@ object NotificationHelper {
 
         runCatching {
             alarmManager.cancel(pendingIntent)
-            alarmManager.setAndAllowWhileIdle(
-                AlarmManager.RTC_WAKEUP,
-                triggerCal.timeInMillis,
-                pendingIntent
+            val showIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val showPendingIntent = PendingIntent.getActivity(
+                context,
+                4200 + index,
+                showIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
+            val alarmInfo = AlarmManager.AlarmClockInfo(triggerCal.timeInMillis, showPendingIntent)
+            alarmManager.setAlarmClock(alarmInfo, pendingIntent)
+        }.onFailure {
+            runCatching {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    triggerCal.timeInMillis,
+                    pendingIntent
+                )
+            }
         }
     }
 
     fun cancelPrayerAlerts(context: Context) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         for (index in 0..6) {
             val intent = Intent(context, PrayerAlarmReceiver::class.java)
             val pendingIntent = PendingIntent.getBroadcast(
@@ -256,7 +270,7 @@ object NotificationHelper {
         minute: Int,
         forceTomorrow: Boolean = false
     ) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val now = Calendar.getInstance()
         val triggerCal = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
@@ -292,7 +306,7 @@ object NotificationHelper {
     }
 
     private fun cancelSpiritualAlarm(context: Context, requestCode: Int) {
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, PrayerAlarmReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
             context,

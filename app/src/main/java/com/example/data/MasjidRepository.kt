@@ -21,10 +21,13 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MasjidRepository(private val db: FirebaseFirestore) {
+class MasjidRepository(
+    private val db: FirebaseFirestore,
+    private val localDao: MasjidLocalDao? = null
+) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
+        db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ).also { instance ->
             runCatching {
@@ -37,7 +40,10 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                     .build()
                 instance.firestoreSettings = settings
             }
-        }
+        },
+        localDao = runCatching {
+            MasjidLocalDatabase.getDatabase(context.applicationContext).localDao()
+        }.getOrNull()
     )
 
     private val auth = Firebase.auth
@@ -76,15 +82,39 @@ class MasjidRepository(private val db: FirebaseFirestore) {
 
     // --- Social Islamic Feed ---
 
+    fun observeCachedFeedPosts(): Flow<List<FeedPost>> =
+        localDao?.getCachedFeedPosts()?.map { entities -> entities.map { it.toFeedPost() } }
+            ?: flow { emit(emptyList()) }
+
     fun observeFeedPosts(): Flow<List<FeedPost>> = flow {
         val uid = requireUserId()
+        val cached = runCatching {
+            localDao?.getCachedFeedPostsOnce()?.map { it.toFeedPost() }.orEmpty()
+        }.getOrDefault(emptyList())
+        if (cached.isNotEmpty()) {
+            emit(cached)
+        }
         emitAll(
             db.collection("feedPosts")
                 .whereEqualTo("visibility", "PUBLIC")
                 .snapshots()
                 .map { snap ->
-                    snap.toObjects(FeedPost::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    val posts = snap.toObjects(FeedPost::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                    runCatching {
+                        localDao?.replaceFeedPosts(posts.map { it.toCachedEntity() })
+                    }
+                    posts
+                }
+                .catch { error ->
+                    val fallback = runCatching {
+                        localDao?.getCachedFeedPostsOnce()?.map { it.toFeedPost() }.orEmpty()
+                    }.getOrDefault(emptyList())
+                    if (fallback.isNotEmpty()) {
+                        emit(fallback)
+                    } else {
+                        throw error
+                    }
                 }
                 .logAndRethrow(uid, OperationType.LIST, "feedPosts")
         )
@@ -110,6 +140,18 @@ class MasjidRepository(private val db: FirebaseFirestore) {
                         .sortedBy { it.createdAt?.seconds ?: 0L }
                 }
                 .logAndRethrow(uid, OperationType.LIST, "feedPosts/$postId/comments")
+        )
+    }
+
+    fun observeCommentLikedByMe(postId: String, commentId: String): Flow<Boolean> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("feedPosts").document(postId)
+                .collection("comments").document(commentId)
+                .collection("likes").document(uid)
+                .snapshots()
+                .map { it.exists() }
+                .logAndRethrow(uid, OperationType.GET, "feedPosts/$postId/comments/$commentId/likes/$uid")
         )
     }
 
@@ -274,7 +316,13 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun addComment(postId: String, authorName: String, text: String): Result<Unit> {
+    suspend fun addComment(
+        postId: String,
+        authorName: String,
+        text: String,
+        parentCommentId: String = "",
+        replyToName: String = ""
+    ): Result<Unit> {
         val path = "feedPosts/$postId/comments"
         return try {
             val uid = requireUserId()
@@ -283,16 +331,22 @@ class MasjidRepository(private val db: FirebaseFirestore) {
 
             val postRef = db.collection("feedPosts").document(postId)
             val commentRef = postRef.collection("comments").document()
-            commentRef.set(
-                mapOf(
-                    "postId" to postId,
-                    "authorId" to uid,
-                    "authorName" to authorName.trim().take(80).ifEmpty { "Community Member" },
-                    "text" to clean,
-                    "dateLabel" to todayLabel(),
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val payload = mutableMapOf<String, Any>(
+                "postId" to postId,
+                "authorId" to uid,
+                "authorName" to authorName.trim().take(80).ifEmpty { "Community Member" },
+                "text" to clean,
+                "likeCount" to 0L,
+                "dateLabel" to todayLabel(),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (parentCommentId.isNotBlank()) {
+                payload["parentCommentId"] = parentCommentId.take(128)
+            }
+            if (replyToName.isNotBlank()) {
+                payload["replyToName"] = replyToName.trim().take(80)
+            }
+            commentRef.set(payload).await()
             postRef.update(
                 mapOf(
                     "commentCount" to FieldValue.increment(1L),
@@ -304,6 +358,61 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleLikeComment(
+        postId: String,
+        commentId: String,
+        currentlyLiked: Boolean
+    ): Result<Unit> {
+        val path = "feedPosts/$postId/comments/$commentId"
+        return try {
+            val uid = requireUserId()
+            val commentRef = db.collection("feedPosts").document(postId)
+                .collection("comments").document(commentId)
+            val likeRef = commentRef.collection("likes").document(uid)
+            if (currentlyLiked) {
+                likeRef.delete().await()
+                commentRef.update("likeCount", FieldValue.increment(-1L)).await()
+            } else {
+                likeRef.set(
+                    mapOf(
+                        "userId" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                commentRef.update("likeCount", FieldValue.increment(1L)).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteComment(postId: String, commentId: String): Result<Unit> {
+        val path = "feedPosts/$postId/comments/$commentId"
+        return try {
+            requireUserId()
+            val postRef = db.collection("feedPosts").document(postId)
+            postRef.collection("comments").document(commentId).delete().await()
+            runCatching {
+                postRef.update(
+                    mapOf(
+                        "commentCount" to FieldValue.increment(-1L),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -333,6 +442,7 @@ class MasjidRepository(private val db: FirebaseFirestore) {
         return try {
             requireUserId()
             db.collection("feedPosts").document(postId).delete().await()
+            runCatching { localDao?.deleteCachedFeedPost(postId) }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2389,4 +2499,385 @@ class MasjidRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    private fun isCurrentUserStaffOrAdmin(): Boolean =
+        isCurrentUserAdmin() || currentMemberRole == MemberRole.EDUCATOR
+
+    // --- Khutbah / Lecture Audio Archive ---
+
+    fun observeKhutbahs(): Flow<List<KhutbahRecording>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("khutbahs")
+                .whereEqualTo("visibility", "PUBLIC")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(KhutbahRecording::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "khutbahs")
+        )
+    }
+
+    suspend fun createKhutbah(
+        title: String,
+        speaker: String,
+        category: KhutbahCategory,
+        summary: String,
+        audioUrl: String,
+        durationLabel: String,
+        dateLabel: String
+    ): Result<Unit> {
+        var path = "khutbahs"
+        return try {
+            val uid = requireUserId()
+            if (!isCurrentUserStaffOrAdmin()) {
+                return Result.failure(SecurityException("Only Educators or Admins can publish recordings."))
+            }
+            val cleanUrl = audioUrl.trim()
+            require(cleanUrl.startsWith("https://")) { "Audio URL must start with https://" }
+            val docRef = db.collection("khutbahs").document()
+            path = docRef.path
+            val data = mutableMapOf<String, Any>(
+                "title" to title.trim().take(160),
+                "speaker" to speaker.trim().take(120),
+                "category" to category.name,
+                "audioUrl" to cleanUrl.take(1024),
+                "dateLabel" to dateLabel.trim().ifBlank { todayLabel() }.take(60),
+                "visibility" to "PUBLIC",
+                "authorId" to uid,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (summary.isNotBlank()) data["summary"] = summary.trim().take(1500)
+            if (durationLabel.isNotBlank()) data["durationLabel"] = durationLabel.trim().take(32)
+            docRef.set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateKhutbah(
+        khutbahId: String,
+        title: String,
+        speaker: String,
+        category: KhutbahCategory,
+        summary: String,
+        audioUrl: String,
+        durationLabel: String,
+        dateLabel: String
+    ): Result<Unit> {
+        val path = "khutbahs/$khutbahId"
+        return try {
+            requireUserId()
+            if (!isCurrentUserStaffOrAdmin()) {
+                return Result.failure(SecurityException("Only Educators or Admins can edit recordings."))
+            }
+            val cleanUrl = audioUrl.trim()
+            require(cleanUrl.startsWith("https://")) { "Audio URL must start with https://" }
+            db.collection("khutbahs").document(khutbahId)
+                .update(
+                    mapOf(
+                        "title" to title.trim().take(160),
+                        "speaker" to speaker.trim().take(120),
+                        "category" to category.name,
+                        "summary" to summary.trim().take(1500),
+                        "audioUrl" to cleanUrl.take(1024),
+                        "durationLabel" to durationLabel.trim().take(32),
+                        "dateLabel" to dateLabel.trim().ifBlank { todayLabel() }.take(60),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteKhutbah(khutbahId: String): Result<Unit> {
+        val path = "khutbahs/$khutbahId"
+        return try {
+            requireUserId()
+            if (!isCurrentUserAdmin()) {
+                return Result.failure(SecurityException("Only Admins can delete recordings."))
+            }
+            db.collection("khutbahs").document(khutbahId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Ramadan Fasting Logs ---
+
+    fun observeMyFastingLogs(): Flow<List<FastingLog>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("users").document(uid).collection("fastingLogs")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(FastingLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.dateKey }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "users/$uid/fastingLogs")
+        )
+    }
+
+    suspend fun upsertFastingLog(dateKey: String, status: FastingStatus, note: String = ""): Result<Unit> {
+        var path = "users/fastingLogs/$dateKey"
+        return try {
+            val uid = requireUserId()
+            require(Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateKey)) { "Invalid date key." }
+            val docRef = db.collection("users").document(uid).collection("fastingLogs").document(dateKey)
+            path = docRef.path
+            val data = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "dateKey" to dateKey,
+                "status" to status.name,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (note.isNotBlank()) data["note"] = note.trim().take(400)
+            docRef.set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFastingLog(dateKey: String): Result<Unit> {
+        var path = "users/fastingLogs/$dateKey"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("fastingLogs").document(dateKey)
+            path = docRef.path
+            docRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Daily Worship Habit Tracker (Tied to Academy XP) ---
+
+    fun observeMyHabitLogs(): Flow<List<HabitLog>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("users").document(uid).collection("habitLogs")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(HabitLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.dateKey }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "users/$uid/habitLogs")
+        )
+    }
+
+    suspend fun upsertHabitLogAndAwardXp(
+        dateKey: String,
+        quranRead: Boolean,
+        hifzDone: Boolean,
+        prayersDone: Boolean,
+        adhkarDone: Boolean,
+        xpEarned: Long,
+        xpDelta: Long
+    ): Result<Unit> {
+        var path = "users/habitLogs/$dateKey"
+        return try {
+            val uid = requireUserId()
+            require(Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dateKey)) { "Invalid date key." }
+            val clampedXp = xpEarned.coerceIn(0L, 200L)
+            val habitRef = db.collection("users").document(uid).collection("habitLogs").document(dateKey)
+            path = habitRef.path
+            habitRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "dateKey" to dateKey,
+                    "quranRead" to quranRead,
+                    "hifzDone" to hifzDone,
+                    "prayersDone" to prayersDone,
+                    "adhkarDone" to adhkarDone,
+                    "xpEarned" to clampedXp,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            if (xpDelta != 0L) {
+                val progressRef = db.collection("users").document(uid)
+                    .collection("academyProgress").document(AcademyTopic.QURAN.name)
+                val snap = progressRef.get().await()
+                if (!snap.exists()) {
+                    progressRef.set(
+                        mapOf(
+                            "userId" to uid,
+                            "topic" to AcademyTopic.QURAN.name,
+                            "answeredCount" to 0L,
+                            "correctCount" to 0L,
+                            "xp" to xpDelta.coerceAtLeast(0L),
+                            "lastSurahNumber" to 1L,
+                            "lastAyahNumber" to 1L,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    val currentXp = snap.getLong("xp") ?: 0L
+                    val nextXp = (currentXp + xpDelta).coerceAtLeast(0L)
+                    progressRef.update(
+                        mapOf(
+                            "xp" to nextXp,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Private Imam Q&A & Counseling Inbox ---
+
+    fun observeMyImamRequests(): Flow<List<ImamRequest>> = flow {
+        val uid = requireUserId()
+        emitAll(
+            db.collection("users").document(uid).collection("imamRequests")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(ImamRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "users/$uid/imamRequests")
+        )
+    }
+
+    fun observeAllImamRequestsForStaff(): Flow<List<ImamRequest>> = flow {
+        val uid = requireUserId()
+        if (!isCurrentUserStaffOrAdmin()) {
+            emit(emptyList())
+            return@flow
+        }
+        emitAll(
+            db.collectionGroup("imamRequests")
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(ImamRequest::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedByDescending { it.createdAt?.seconds ?: 0L }
+                }
+                .logAndRethrow(uid, OperationType.LIST, "imamRequests(collectionGroup)")
+        )
+    }
+
+    suspend fun submitImamRequest(
+        senderName: String,
+        requestType: ImamRequestType,
+        topic: ImamRequestTopic,
+        subject: String,
+        message: String,
+        preferredDate: String,
+        preferredTime: String,
+        anonymous: Boolean
+    ): Result<Unit> {
+        var path = "users/imamRequests"
+        return try {
+            val uid = requireUserId()
+            val docRef = db.collection("users").document(uid).collection("imamRequests").document()
+            path = docRef.path
+            val data = mutableMapOf<String, Any>(
+                "userId" to uid,
+                "senderName" to (if (anonymous) "Anonymous Member" else senderName.trim().ifBlank { "Member" }).take(100),
+                "requestType" to requestType.name,
+                "topic" to topic.name,
+                "subject" to subject.trim().take(140),
+                "message" to message.trim().take(3000),
+                "anonymous" to anonymous,
+                "status" to ImamRequestStatus.SUBMITTED.name,
+                "dateLabel" to todayLabel().take(40),
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (preferredDate.isNotBlank()) data["preferredDate"] = preferredDate.trim().take(40)
+            if (preferredTime.isNotBlank()) data["preferredTime"] = preferredTime.trim().take(40)
+            docRef.set(data).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun replyToImamRequest(
+        targetUserId: String,
+        requestId: String,
+        status: ImamRequestStatus,
+        imamReply: String,
+        repliedByName: String,
+        scheduledSlot: String
+    ): Result<Unit> {
+        val path = "users/$targetUserId/imamRequests/$requestId"
+        return try {
+            requireUserId()
+            if (!isCurrentUserStaffOrAdmin()) {
+                return Result.failure(SecurityException("Only Imam/Educator or Admin can respond."))
+            }
+            db.collection("users").document(targetUserId)
+                .collection("imamRequests").document(requestId)
+                .update(
+                    mapOf(
+                        "status" to status.name,
+                        "imamReply" to imamReply.trim().take(3000),
+                        "repliedByName" to repliedByName.trim().ifBlank { "Imam / Scholar" }.take(100),
+                        "scheduledSlot" to scheduledSlot.trim().take(120),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteImamRequest(targetUserId: String, requestId: String): Result<Unit> {
+        val path = "users/$targetUserId/imamRequests/$requestId"
+        return try {
+            val uid = requireUserId()
+            if (uid != targetUserId && !isCurrentUserAdmin()) {
+                return Result.failure(SecurityException("Not permitted to delete this request."))
+            }
+            db.collection("users").document(targetUserId)
+                .collection("imamRequests").document(requestId)
+                .delete()
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }
+

@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -57,7 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -68,10 +71,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.AppLanguage
+import com.example.data.LocalAppLanguage
+import com.example.data.LocalHostActivity
 import com.example.data.LoginRolePortal
 import com.example.data.MasjidRepository
 import com.example.data.NotificationHelper
+import com.example.data.PrayerTimesService
 import com.example.data.configureAppCheck
+import com.example.data.createLocalizedContext
+import com.example.data.findActivity
 import com.example.data.signOutUser
 import com.example.ui.MasjidViewModel
 import com.example.ui.screens.AuthScreen
@@ -125,8 +134,28 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun MasjidUmarApp() {
+    val baseContext = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefsService = remember(baseContext) { PrayerTimesService(baseContext.applicationContext) }
+    var appLanguage by remember { mutableStateOf(AppLanguage.SYSTEM) }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var requestedPortal by remember { mutableStateOf<LoginRolePortal?>(null) }
+
+    LaunchedEffect(prefsService) {
+        appLanguage = prefsService.getAppLanguage()
+    }
+
+    val localizedContext = remember(baseContext, appLanguage) {
+        baseContext.createLocalizedContext(appLanguage)
+    }
+    val effectiveLayoutDirection = remember(appLanguage, localizedContext) {
+        if (appLanguage == AppLanguage.SYSTEM) {
+            val isRtl = localizedContext.resources.configuration.layoutDirection == android.view.View.LAYOUT_DIRECTION_RTL
+            if (isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr
+        } else {
+            appLanguage.layoutDirection
+        }
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -139,34 +168,57 @@ fun MasjidUmarApp() {
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
-    if (currentUser == null) {
-        val view = LocalView.current
-        if (!view.isInEditMode) {
-            SideEffect {
-                val window = (view.context as? Activity)?.window
-                if (window != null) {
-                    WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+    val handleLanguageChange: (AppLanguage) -> Unit = { selected ->
+        appLanguage = selected
+        scope.launch { prefsService.setAppLanguage(selected) }
+    }
+
+    val effectiveLanguage = remember(appLanguage, localizedContext) {
+        appLanguage.resolveEffective(localizedContext.resources.configuration.locales[0] ?: java.util.Locale.getDefault())
+    }
+    val hostActivity = remember(baseContext) { baseContext.findActivity() }
+
+    CompositionLocalProvider(
+        LocalContext provides localizedContext,
+        LocalConfiguration provides localizedContext.resources.configuration,
+        LocalLayoutDirection provides effectiveLayoutDirection,
+        LocalAppLanguage provides effectiveLanguage,
+        LocalHostActivity provides hostActivity
+    ) {
+        val activeUser = currentUser
+        if (activeUser == null) {
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val window = (view.context as? Activity)?.window
+                    if (window != null) {
+                        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = false
+                    }
                 }
             }
-        }
-        AuthScreen(
-            onAuthSuccess = { portal ->
-                requestedPortal = portal
-                currentUser = Firebase.auth.currentUser
-            }
-        )
-    } else {
-        val uid = currentUser!!.uid
-        key(uid) {
-            AuthenticatedMasjidShell(
-                currentUserId = uid,
-                requestedPortal = requestedPortal,
-                onPortalNoticeConsumed = { requestedPortal = null },
-                onSignedOut = {
-                    requestedPortal = null
-                    currentUser = null
+            AuthScreen(
+                selectedLanguage = appLanguage,
+                onSelectLanguage = handleLanguageChange,
+                onAuthSuccess = { portal ->
+                    requestedPortal = portal
+                    currentUser = Firebase.auth.currentUser
                 }
             )
+        } else {
+            val uid = activeUser.uid
+            key(uid) {
+                AuthenticatedMasjidShell(
+                    currentUserId = uid,
+                    requestedPortal = requestedPortal,
+                    currentLanguage = appLanguage,
+                    onLanguageChanged = handleLanguageChange,
+                    onPortalNoticeConsumed = { requestedPortal = null },
+                    onSignedOut = {
+                        requestedPortal = null
+                        currentUser = null
+                    }
+                )
+            }
         }
     }
 }
@@ -175,13 +227,16 @@ fun MasjidUmarApp() {
 private fun AuthenticatedMasjidShell(
     currentUserId: String,
     requestedPortal: LoginRolePortal?,
+    currentLanguage: AppLanguage,
+    onLanguageChanged: (AppLanguage) -> Unit,
     onPortalNoticeConsumed: () -> Unit,
     onSignedOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val hostActivity = LocalHostActivity.current
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
-    val repository = remember(context, currentUserId) { MasjidRepository(context) }
+    val credentialManager = remember(hostActivity, context) { CredentialManager.create(hostActivity ?: context) }
+    val repository = remember(context.applicationContext, currentUserId) { MasjidRepository(context.applicationContext) }
     val viewModel: MasjidViewModel = viewModel(
         key = currentUserId,
         factory = viewModelFactory {
@@ -365,7 +420,7 @@ private fun AuthenticatedMasjidShell(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Offline mode — changes are saved locally and sync automatically when online",
+                                text = stringResource(R.string.offline_banner_text),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onErrorContainer
                             )
@@ -398,6 +453,11 @@ private fun AuthenticatedMasjidShell(
                                 MasjidTab.BAITUL_MAL -> GiveScreen(viewModel = viewModel)
                                 MasjidTab.MANAGE -> ManageScreen(
                                     viewModel = viewModel,
+                                    currentLanguage = currentLanguage,
+                                    onSelectLanguage = { selected ->
+                                        viewModel.setAppLanguage(selected)
+                                        onLanguageChanged(selected)
+                                    },
                                     onSignOut = performSignOut,
                                     onOpenGemini = { showGeminiSheet = true }
                                 )

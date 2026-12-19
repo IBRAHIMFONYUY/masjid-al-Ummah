@@ -13,6 +13,7 @@ import com.example.data.AdminAccessRequest
 import com.example.data.AiResponseState
 import com.example.data.Announcement
 import com.example.data.AnnouncementCategory
+import com.example.data.AppLanguage
 import com.example.data.AttendanceCategory
 import com.example.data.AttendanceRecord
 import com.example.data.BaitulMalCampaign
@@ -21,6 +22,8 @@ import com.example.data.DonationRecord
 import com.example.data.Enrollment
 import com.example.data.EventCategory
 import com.example.data.EventRsvp
+import com.example.data.FastingLog
+import com.example.data.FastingStatus
 import com.example.data.FcmTokenManager
 import com.example.data.FeedCategory
 import com.example.data.FeedComment
@@ -28,8 +31,15 @@ import com.example.data.FeedMediaType
 import com.example.data.FeedPost
 import com.example.data.FinancialReport
 import com.example.data.FundType
+import com.example.data.HabitLog
+import com.example.data.ImamRequest
+import com.example.data.ImamRequestStatus
+import com.example.data.ImamRequestTopic
+import com.example.data.ImamRequestType
 import com.example.data.InitiativeCategory
 import com.example.data.InternalNotice
+import com.example.data.KhutbahCategory
+import com.example.data.KhutbahRecording
 import com.example.data.LearningLevel
 import com.example.data.LearningProgram
 import com.example.data.LearningTrack
@@ -155,6 +165,9 @@ class MasjidViewModel(
     private val _pushSyncReady = MutableStateFlow(false)
     val pushSyncReady: StateFlow<Boolean> = _pushSyncReady.asStateFlow()
 
+    private val _appLanguage = MutableStateFlow(AppLanguage.SYSTEM)
+    val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
+
     // --- Live Qur'an Reader ---
     private val _surahListState = MutableStateFlow<UiState<List<QuranSurahSummary>>>(UiState.Loading)
     val surahListState: StateFlow<UiState<List<QuranSurahSummary>>> = _surahListState.asStateFlow()
@@ -180,6 +193,8 @@ class MasjidViewModel(
 
     // --- Seen IDs for Real-Time Device Notifications (skip initial load) ---
     private var seenAnnouncements: MutableSet<String>? = null
+    private var seenEvents: MutableSet<String>? = null
+    private var seenPrograms: MutableSet<String>? = null
     private var seenCampaigns: MutableSet<String>? = null
     private var seenPosts: MutableSet<String>? = null
     private var seenInternalNotices: MutableSet<String>? = null
@@ -322,6 +337,28 @@ class MasjidViewModel(
                 initialValue = PaymentSettings()
             )
 
+    val khutbahsState: StateFlow<UiState<List<KhutbahRecording>>> =
+        repository.observeKhutbahs().asUiState("Failed to load Khutbah archive.")
+
+    val fastingLogsState: StateFlow<UiState<List<FastingLog>>> =
+        repository.observeMyFastingLogs().asUiState("Failed to load fasting log.")
+
+    val habitLogsState: StateFlow<UiState<List<HabitLog>>> =
+        repository.observeMyHabitLogs().asUiState("Failed to load worship habits.")
+
+    val myImamRequestsState: StateFlow<UiState<List<ImamRequest>>> =
+        repository.observeMyImamRequests().asUiState("Failed to load Imam inbox.")
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val allImamRequestsState: StateFlow<UiState<List<ImamRequest>>> =
+        currentUserRole.flatMapLatest { role ->
+            if (role == MemberRole.ADMIN || role == MemberRole.EDUCATOR) {
+                repository.observeAllImamRequestsForStaff()
+            } else {
+                flowOf(emptyList())
+            }
+        }.asUiState("Failed to load Imam Q&A queue.")
+
     init {
         startAdminApprovalWatcher()
         startConnectivityWatcher()
@@ -441,6 +478,11 @@ class MasjidViewModel(
             _feedAlertsEnabled.value = pService.getFeedAlertsEnabled()
             _adhkarAlertsEnabled.value = pService.getAdhkarAlertsEnabled()
             _dawahAlertsEnabled.value = pService.getDawahAlertsEnabled()
+            _appLanguage.value = pService.getAppLanguage()
+
+            val cachedPrayer = pService.getCachedOrFallbackPrayerData()
+            _livePrayerData.value = cachedPrayer
+            _nextPrayer.value = pService.computeNextPrayer(cachedPrayer.prayers)
 
             val data = pService.fetchPrayerTimes()
             _livePrayerData.value = data
@@ -523,6 +565,7 @@ class MasjidViewModel(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startRealtimeNotificationWatchers() {
         val ctx = context ?: return
 
@@ -542,6 +585,56 @@ class MasjidViewModel(
                                 1000 + newest.id.hashCode().and(0x0FFF),
                                 "Official Announcement: ${newest.title}",
                                 newest.body.take(140)
+                            )
+                        }
+                        seen.addAll(currentIds)
+                    } else {
+                        seen.addAll(currentIds)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            repository.observeEvents()
+                .catch { }
+                .collect { items ->
+                    val currentIds = items.map { it.id }.toMutableSet()
+                    val seen = seenEvents
+                    if (seen == null) {
+                        seenEvents = currentIds
+                    } else if (_feedAlertsEnabled.value) {
+                        items.firstOrNull { it.id !in seen && it.status != "ARCHIVED" }?.let { newest ->
+                            NotificationHelper.showNotification(
+                                ctx,
+                                NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                                1500 + newest.id.hashCode().and(0x0FFF),
+                                "New Event: ${newest.title}",
+                                "${newest.dateLabel} · ${newest.location}".take(140)
+                            )
+                        }
+                        seen.addAll(currentIds)
+                    } else {
+                        seen.addAll(currentIds)
+                    }
+                }
+        }
+
+        viewModelScope.launch {
+            repository.observePrograms()
+                .catch { }
+                .collect { items ->
+                    val currentIds = items.map { it.id }.toMutableSet()
+                    val seen = seenPrograms
+                    if (seen == null) {
+                        seenPrograms = currentIds
+                    } else if (_feedAlertsEnabled.value) {
+                        items.firstOrNull { it.id !in seen && it.status != "ARCHIVED" }?.let { newest ->
+                            NotificationHelper.showNotification(
+                                ctx,
+                                NotificationHelper.CHANNEL_COMMUNITY,
+                                1800 + newest.id.hashCode().and(0x0FFF),
+                                "New Program: ${newest.title}",
+                                "${newest.schedule} · ${newest.instructor}".take(140)
                             )
                         }
                         seen.addAll(currentIds)
@@ -753,6 +846,14 @@ class MasjidViewModel(
         }
     }
 
+    fun setAppLanguage(language: AppLanguage) {
+        _appLanguage.value = language
+        val pService = prayerService ?: return
+        viewModelScope.launch {
+            pService.setAppLanguage(language)
+        }
+    }
+
     fun toggleAdhkarAlerts(enabled: Boolean) {
         val pService = prayerService ?: return
         val ctx = context ?: return
@@ -916,6 +1017,9 @@ class MasjidViewModel(
     fun observeComments(postId: String): Flow<List<FeedComment>> =
         repository.observePostComments(postId).catch { emit(emptyList()) }
 
+    fun observeCommentLikedByMe(postId: String, commentId: String): Flow<Boolean> =
+        repository.observeCommentLikedByMe(postId, commentId).catch { emit(false) }
+
     private fun launchMutation(successMessage: String, block: suspend () -> Result<Unit>) {
         viewModelScope.launch {
             val result = block()
@@ -1002,9 +1106,26 @@ class MasjidViewModel(
         }
     }
 
-    fun addComment(postId: String, text: String) =
-        launchMutation("Comment posted.") {
-            repository.addComment(postId, currentUserName, text)
+    fun addComment(
+        postId: String,
+        text: String,
+        parentCommentId: String = "",
+        replyToName: String = ""
+    ) = launchMutation(if (parentCommentId.isBlank()) "Comment posted." else "Reply posted.") {
+        repository.addComment(postId, currentUserName, text, parentCommentId, replyToName)
+    }
+
+    fun toggleLikeComment(postId: String, commentId: String, currentlyLiked: Boolean) {
+        viewModelScope.launch {
+            repository.toggleLikeComment(postId, commentId, currentlyLiked).onFailure { err ->
+                _feedback.tryEmit(err.friendlyMessage("Could not update comment reaction."))
+            }
+        }
+    }
+
+    fun deleteComment(postId: String, commentId: String) =
+        launchMutation("Comment removed.") {
+            repository.deleteComment(postId, commentId)
         }
 
     fun incrementShareCount(postId: String) {
@@ -1372,4 +1493,100 @@ class MasjidViewModel(
         launchMutation("Admin request deleted.") {
             repository.deleteAdminRequest(targetUid)
         }
+
+    // --- Khutbah / Lecture Audio Archive ---
+
+    fun createKhutbah(
+        title: String,
+        speaker: String,
+        category: KhutbahCategory,
+        summary: String,
+        audioUrl: String,
+        durationLabel: String,
+        dateLabel: String
+    ) = launchMutation("Recording published to archive.") {
+        repository.createKhutbah(title, speaker, category, summary, audioUrl, durationLabel, dateLabel)
+    }
+
+    fun updateKhutbah(
+        khutbahId: String,
+        title: String,
+        speaker: String,
+        category: KhutbahCategory,
+        summary: String,
+        audioUrl: String,
+        durationLabel: String,
+        dateLabel: String
+    ) = launchMutation("Recording updated.") {
+        repository.updateKhutbah(khutbahId, title, speaker, category, summary, audioUrl, durationLabel, dateLabel)
+    }
+
+    fun deleteKhutbah(khutbahId: String) =
+        launchMutation("Recording removed from archive.") {
+            repository.deleteKhutbah(khutbahId)
+        }
+
+    // --- Ramadan & Habit Tracker ---
+
+    fun upsertFastingLog(dateKey: String, status: FastingStatus, note: String = "") =
+        launchMutation("Fasting log updated.") {
+            repository.upsertFastingLog(dateKey, status, note)
+        }
+
+    fun deleteFastingLog(dateKey: String) =
+        launchMutation("Fasting entry cleared.") {
+            repository.deleteFastingLog(dateKey)
+        }
+
+    fun updateDailyHabits(
+        dateKey: String,
+        quranRead: Boolean,
+        hifzDone: Boolean,
+        prayersDone: Boolean,
+        adhkarDone: Boolean,
+        xpEarned: Long,
+        xpDelta: Long
+    ) = launchMutation(
+        if (xpDelta > 0) "Habit saved · +$xpDelta Academy XP!" else "Daily habits updated."
+    ) {
+        repository.upsertHabitLogAndAwardXp(
+            dateKey, quranRead, hifzDone, prayersDone, adhkarDone, xpEarned, xpDelta
+        )
+    }
+
+    // --- Private Imam Q&A & Counseling Inbox ---
+
+    fun submitImamRequest(
+        senderName: String,
+        requestType: ImamRequestType,
+        topic: ImamRequestTopic,
+        subject: String,
+        message: String,
+        preferredDate: String,
+        preferredTime: String,
+        anonymous: Boolean
+    ) = launchMutation("Sent privately to the Imam.") {
+        repository.submitImamRequest(
+            senderName, requestType, topic, subject, message, preferredDate, preferredTime, anonymous
+        )
+    }
+
+    fun replyToImamRequest(
+        targetUserId: String,
+        requestId: String,
+        status: ImamRequestStatus,
+        imamReply: String,
+        repliedByName: String,
+        scheduledSlot: String
+    ) = launchMutation("Response sent to member.") {
+        repository.replyToImamRequest(
+            targetUserId, requestId, status, imamReply, repliedByName, scheduledSlot
+        )
+    }
+
+    fun deleteImamRequest(targetUserId: String, requestId: String) =
+        launchMutation("Message deleted.") {
+            repository.deleteImamRequest(targetUserId, requestId)
+        }
 }
+

@@ -59,6 +59,7 @@ import com.example.data.FeedPost
 import com.example.data.LiveNisabQuote
 import com.example.data.PaymentSettings
 import com.example.data.PostReportReason
+import com.example.data.tr
 
 /**
  * Reusable overflow menu for Admin content lifecycle management:
@@ -88,7 +89,7 @@ fun AdminLifecycleMenu(
         ) {
             Icon(
                 imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Manage item",
+                contentDescription = tr("Manage item", "Gérer l'élément", "إدارة العنصر"),
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
@@ -97,7 +98,7 @@ fun AdminLifecycleMenu(
             onDismissRequest = { expanded = false }
         ) {
             DropdownMenuItem(
-                text = { Text("Edit") },
+                text = { Text(tr("Edit", "Modifier", "تعديل")) },
                 leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                 onClick = {
                     expanded = false
@@ -107,7 +108,7 @@ fun AdminLifecycleMenu(
             )
             if (isPinned != null && onTogglePin != null) {
                 DropdownMenuItem(
-                    text = { Text(if (isPinned) "Unpin from top" else "Pin to top") },
+                    text = { Text(if (isPinned) tr("Unpin from top", "Désépingler", "إلغاء التثبيت") else tr("Pin to top", "Épingler en haut", "تثبيت في الأعلى")) },
                     leadingIcon = { Icon(Icons.Rounded.PushPin, contentDescription = null) },
                     onClick = {
                         expanded = false
@@ -118,7 +119,7 @@ fun AdminLifecycleMenu(
             }
             if (supportsCloseToggle && !isArchived && onToggleClose != null) {
                 DropdownMenuItem(
-                    text = { Text(if (isClosed) "Reopen" else "Close") },
+                    text = { Text(if (isClosed) tr("Reopen", "Rouvrir", "إعادة فتح") else tr("Close", "Clôturer", "إغلاق")) },
                     leadingIcon = {
                         Icon(
                             if (isClosed) Icons.Rounded.LockOpen else Icons.Rounded.Close,
@@ -133,7 +134,7 @@ fun AdminLifecycleMenu(
                 )
             }
             DropdownMenuItem(
-                text = { Text(if (isArchived) "Restore to live" else "Archive") },
+                text = { Text(if (isArchived) tr("Restore to live", "Restaurer", "استعادة") else tr("Archive", "Archiver", "أرشفة")) },
                 leadingIcon = {
                     Icon(
                         if (isArchived) Icons.Rounded.RestoreFromTrash else Icons.Rounded.Archive,
@@ -149,7 +150,7 @@ fun AdminLifecycleMenu(
             if (canDelete) {
                 HorizontalDivider()
                 DropdownMenuItem(
-                    text = { Text("Delete permanently", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(tr("Delete permanently", "Supprimer définitivement", "حذف نهائياً"), color = MaterialTheme.colorScheme.error) },
                     leadingIcon = {
                         Icon(
                             Icons.Rounded.DeleteOutline,
@@ -172,7 +173,7 @@ fun AdminLifecycleMenu(
 fun ConfirmDeleteDialog(
     title: String,
     message: String,
-    confirmLabel: String = "Delete",
+    confirmLabel: String = tr("Delete", "Supprimer", "حذف"),
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
@@ -197,7 +198,7 @@ fun ConfirmDeleteDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
@@ -220,7 +221,7 @@ fun ReportFeedPostDialog(
                 tint = MaterialTheme.colorScheme.error
             )
         },
-        title = { Text("Report Community Post", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(tr("Report Community Post", "Signaler la publication", "الإبلاغ عن المنشور"), style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -247,7 +248,7 @@ fun ReportFeedPostDialog(
                     }
                 }
                 Text(
-                    text = "Select reason",
+                    text = tr("Select reason", "Choisir le motif", "اختر السبب"),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -261,7 +262,7 @@ fun ReportFeedPostDialog(
                                 FilterChip(
                                     selected = selectedReason == reason,
                                     onClick = { selectedReason = reason },
-                                    label = { Text(reason.label, maxLines = 1) },
+                                    label = { Text(localizedReportReason(reason), maxLines = 1) },
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -272,9 +273,9 @@ fun ReportFeedPostDialog(
                 OutlinedTextField(
                     value = details,
                     onValueChange = { if (it.length <= 500) details = it },
-                    label = { Text("Additional details (optional)") },
-                    placeholder = { Text("Help mosque leadership understand the concern...") },
-                    supportingText = { Text("${details.length}/500 · Only visible to admins") },
+                    label = { Text(tr("Additional details (optional)", "Détails supplémentaires (optionnel)", "تفاصيل إضافية (اختياري)")) },
+                    placeholder = { Text(tr("Help mosque leadership understand the concern...", "Aidez la direction de la mosquée à comprendre le problème...", "ساعد إدارة المسجد على فهم المشكلة...")) },
+                    supportingText = { Text(tr("${details.length}/500 · Only visible to admins", "${details.length}/500 · Visible uniquement par les admins", "${details.length}/500 · مرئي للمشرفين فقط")) },
                     minLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -288,11 +289,11 @@ fun ReportFeedPostDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("submit_post_report_button")
             ) {
-                Text("Submit Report")
+                Text(tr("Submit Report", "Envoyer le signalement", "إرسال البلاغ"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
@@ -326,14 +327,18 @@ fun UpdateNisabDialog(
                 tint = MaterialTheme.colorScheme.primary
             )
         },
-        title = { Text("Update Nisab Benchmark", style = MaterialTheme.typography.titleLarge) },
+        title = { Text(tr("Update Nisab Benchmark", "Mettre à jour le seuil du Nisab", "تحديث نصاب الزكاة"), style = MaterialTheme.typography.titleLarge) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Set the live Zakat al-Mal threshold shown to members in Baitul Mal ($currency).",
+                    text = tr(
+                        "Set the live Zakat al-Mal threshold shown to members in Baitul Mal ($currency).",
+                        "Définissez le seuil Zakat al-Mal en direct affiché aux membres dans Baitul Mal ($currency).",
+                        "حدد قيمة نصاب الزكاة المعروضة مباشرة للأعضاء في بيت المال ($currency)."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -351,7 +356,7 @@ fun UpdateNisabDialog(
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     }
                     Spacer(Modifier.width(8.dp))
-                    Text(if (isFetching) "Fetching live spot rates..." else "Pull Live Gold & Silver Rates")
+                    Text(if (isFetching) tr("Fetching live spot rates...", "Récupération des cours en direct...", "جاري جلب الأسعار المباشرة...") else tr("Pull Live Gold & Silver Rates", "Charger les cours or & argent en direct", "جلب أسعار الذهب والفضة المباشرة"))
                 }
 
                 if (fetchError != null) {
@@ -394,7 +399,7 @@ fun UpdateNisabDialog(
                                         .testTag("apply_gold_nisab_button")
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Gold · 85g", style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Gold · 85g", "Or · 85 g", "ذهب · 85 جم"), style = MaterialTheme.typography.labelSmall)
                                         Text(
                                             formatMoney(liveQuote.goldNisabAmount.toDouble(), currency),
                                             style = MaterialTheme.typography.labelMedium,
@@ -414,7 +419,7 @@ fun UpdateNisabDialog(
                                         .testTag("apply_silver_nisab_button")
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("Silver · 595g", style = MaterialTheme.typography.labelSmall)
+                                        Text(tr("Silver · 595g", "Argent · 595 g", "فضة · 595 جم"), style = MaterialTheme.typography.labelSmall)
                                         Text(
                                             formatMoney(liveQuote.silverNisabAmount.toDouble(), currency),
                                             style = MaterialTheme.typography.labelMedium,
@@ -430,7 +435,7 @@ fun UpdateNisabDialog(
 
                 HorizontalDivider()
                 Text(
-                    text = "Benchmark standard",
+                    text = tr("Benchmark standard", "Référence du seuil", "معيار النصاب"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -438,7 +443,11 @@ fun UpdateNisabDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    listOf("GOLD" to "Gold (85g)", "SILVER" to "Silver (595g)", "MANUAL" to "Manual").forEach { (key, label) ->
+                    listOf(
+                        "GOLD" to tr("Gold (85g)", "Or (85 g)", "ذهب (85 جم)"),
+                        "SILVER" to tr("Silver (595g)", "Argent (595 g)", "فضة (595 جم)"),
+                        "MANUAL" to tr("Manual", "Manuel", "يدوي")
+                    ).forEach { (key, label) ->
                         FilterChip(
                             selected = standard == key,
                             onClick = { standard = key },
@@ -452,7 +461,7 @@ fun UpdateNisabDialog(
                         amountText = it.filter(Char::isDigit)
                         if (standard != "GOLD" && standard != "SILVER") updatedLabel = "Manual"
                     },
-                    label = { Text("Nisab Amount ($sym)") },
+                    label = { Text(tr("Nisab Amount ($sym)", "Montant du Nisab ($sym)", "مقدار النصاب ($sym)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier
@@ -477,11 +486,21 @@ fun UpdateNisabDialog(
                 enabled = amount >= 100L,
                 modifier = Modifier.testTag("save_nisab_benchmark_button")
             ) {
-                Text("Save Live")
+                Text(tr("Save Live", "Enregistrer", "حفظ مباشر"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
+}
+
+@Composable
+private fun localizedReportReason(reason: PostReportReason): String = when (reason) {
+    PostReportReason.INAPPROPRIATE -> tr("Inappropriate", "Inapproprié", "غير لائق")
+    PostReportReason.SPAM -> tr("Spam", "Indésirable", "مزعج")
+    PostReportReason.MISINFORMATION -> tr("Misinfo", "Désinformation", "معلومات مغلوطة")
+    PostReportReason.HARASSMENT -> tr("Harassment", "Harcèlement", "مضايقة")
+    PostReportReason.OFF_TOPIC -> tr("Off-topic", "Hors sujet", "خارج الموضوع")
+    PostReportReason.OTHER -> tr("Other", "Autre", "أخرى")
 }

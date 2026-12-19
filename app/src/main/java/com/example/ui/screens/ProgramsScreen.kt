@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.SupportAgent
+import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,6 +76,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -88,20 +90,32 @@ import com.example.data.CommunityInitiative
 import com.example.data.EducationCircleInfo
 import com.example.data.Enrollment
 import com.example.data.InitiativeCategory
+import com.example.data.KhutbahPlaybackService
 import com.example.data.LearningLevel
 import com.example.data.LearningProgram
 import com.example.data.LearningTrack
+import com.example.data.LocalAppLanguage
 import com.example.data.MosqueInfoData
+import com.example.data.NoorulBayanProgressRepository
+import com.example.data.NoorulLesson
+import com.example.data.NoorulProgressState
+import com.example.data.QuranApiService
 import com.example.data.QuranAyah
+import com.example.data.QuranOfflineSurahStatus
 import com.example.data.ServiceRequest
 import com.example.data.ServiceRequestCategory
 import com.example.data.UiState
+import com.example.data.tr
+import com.example.data.trText
 import com.example.ui.MasjidViewModel
 import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.InfoBadge
 import com.example.ui.components.SectionHeader
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.launch
 
 @Composable
@@ -110,6 +124,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     var selectedSection by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val currentRole by viewModel.currentUserRole.collectAsStateWithLifecycle()
     val canManageEducation = currentRole.canManagePrograms || viewModel.adminAccess
 
@@ -118,6 +133,9 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     val initiativesState by viewModel.initiativesState.collectAsStateWithLifecycle()
     val rsvpsState by viewModel.rsvpsState.collectAsStateWithLifecycle()
     val requestsState by viewModel.serviceRequestsState.collectAsStateWithLifecycle()
+    val khutbahsState by viewModel.khutbahsState.collectAsStateWithLifecycle()
+    val khutbahPlayerState by KhutbahPlaybackService.playerState.collectAsStateWithLifecycle()
+    var showFullKhutbahSheet by remember { mutableStateOf(false) }
 
     // Qur'an state
     val surahListState by viewModel.surahListState.collectAsStateWithLifecycle()
@@ -136,11 +154,50 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
     var showAllBookmarks by remember { mutableStateOf(false) }
     var arabicFontSizeSp by remember { mutableIntStateOf(25) }
     var showQuranTranslation by remember { mutableStateOf(true) }
+    var showTransliteration by remember { mutableStateOf(false) }
+    var showInlineFootnotes by remember { mutableStateOf(false) }
+    var readerTheme by remember { mutableStateOf(QuranReaderTheme.IVORY) }
+    var showOnlyOfflineSurahs by remember { mutableStateOf(false) }
     var bookmarkDialogTarget by remember { mutableStateOf<Triple<Int, String, QuranAyah>?>(null) }
+    var tafsirDialogTarget by remember { mutableStateOf<Triple<Int, String, QuranAyah>?>(null) }
+
+    val quranApiService = remember(context) { QuranApiService(context) }
+    val offlineStatusMap = remember { mutableStateMapOf<Int, QuranOfflineSurahStatus>() }
+    var totalOfflineBytes by remember { mutableStateOf(0L) }
+    var downloadingSurahNumber by remember { mutableStateOf<Int?>(null) }
+    var downloadProgressText by remember { mutableStateOf("") }
+    var downloadProgressFraction by remember { mutableFloatStateOf(0f) }
+
+    fun refreshOfflineStatuses() {
+        val list = (surahListState as? UiState.Success)?.data ?: return
+        list.forEach { s ->
+            offlineStatusMap[s.number] = quranApiService.getOfflineSurahStatus(s.number, s.numberOfAyahs, selectedReciter)
+        }
+        totalOfflineBytes = quranApiService.getTotalOfflineStorageBytes()
+    }
+
+    LaunchedEffect(surahListState, selectedReciter) {
+        refreshOfflineStatuses()
+    }
+
+    // Noorul Bayan Arabic Academy state (100% offline)
+    var academyMode by remember { mutableIntStateOf(0) } // 0 = Noorul Bayan, 1 = Islamic Quiz MCQs
+    val noorulRepo = remember(context) { NoorulBayanProgressRepository(context) }
+    val noorulProgress by noorulRepo.progressFlow.collectAsStateWithLifecycle(initialValue = NoorulProgressState())
+    var showAlphabetChart by remember { mutableStateOf(false) }
+    var activeNoorulLesson by remember { mutableStateOf<NoorulLesson?>(null) }
+    val arabicSpeechHelper = remember(context) { ArabicSpeechHelper(context) }
+    DisposableEffect(arabicSpeechHelper) {
+        onDispose { arabicSpeechHelper.release() }
+    }
+
     val listState = rememberLazyListState()
 
     val audioController = rememberQuranAudioController(
         reciter = selectedReciter,
+        localAudioResolver = { rec, surahNum, globalNum ->
+            quranApiService.getLocalAyahAudioFile(rec, surahNum, globalNum)
+        },
         onAyahChanged = { surahNum, surahName, ayahNum, isAutoAdvance ->
             if (!isAutoAdvance) {
                 viewModel.updateLastReadBookmark(surahNum, surahName, ayahNum)
@@ -237,7 +294,11 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
         viewModel.closeSurahReader()
     }
 
-    val bottomPadding = if (selectedSection == 0 && audioController.uiState.isActive) 232.dp else 104.dp
+    val bottomPadding = when {
+        selectedSection == 0 && audioController.uiState.isActive -> 232.dp
+        selectedSection == 3 && khutbahPlayerState.recordingId.isNotBlank() -> 240.dp
+        else -> 104.dp
+    }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -253,18 +314,24 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = when (selectedSection) {
-                            0 -> "Noble Qur'an"
-                            1 -> "Islamic Academy"
-                            else -> "Programs & Care"
+                            0 -> stringResource(R.string.programs_quran_title)
+                            1 -> stringResource(R.string.programs_academy_title)
+                            2 -> stringResource(R.string.programs_care_title)
+                            else -> tr("Khutbah Archive", "Archives Khutbah", "أرشيف الخطب")
                         },
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = when (selectedSection) {
-                            0 -> "114 Surahs · Multi-reciter audio & synced ayah bookmarks"
-                            1 -> "MCQs, real-life scenarios & AI quizzes · Live XP sync"
-                            else -> "Madarassatu L-Ummah, An-Nur Group, Nikah & Aqiqah"
+                            0 -> stringResource(R.string.programs_quran_subtitle)
+                            1 -> stringResource(R.string.programs_academy_subtitle)
+                            2 -> stringResource(R.string.programs_care_subtitle)
+                            else -> tr(
+                                "Recorded Friday sermons & Islamic classes with offline playback",
+                                "Sermons du vendredi et cours avec écoute hors ligne",
+                                "خطب الجمعة والدروس المسجلة للاستماع دون إنترنت"
+                            )
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -272,35 +339,44 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 }
             }
 
-            // Segmented Switcher (3 tabs)
+            // Segmented Switcher (4 tabs)
             item {
                 SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = selectedSection == 0,
                         onClick = { selectedSection = 0 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 3),
-                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 4),
+                        icon = { Icon(Icons.Rounded.MenuBook, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         modifier = Modifier.testTag("programs_quran_tab")
                     ) {
-                        Text("Qur'an", maxLines = 1)
+                        Text(stringResource(R.string.programs_tab_quran), maxLines = 1)
                     }
                     SegmentedButton(
                         selected = selectedSection == 1,
                         onClick = { selectedSection = 1 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 3),
-                        icon = { Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 4),
+                        icon = { Icon(Icons.Rounded.Quiz, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         modifier = Modifier.testTag("programs_academy_tab")
                     ) {
-                        Text("Academy", maxLines = 1)
+                        Text(stringResource(R.string.programs_tab_academy), maxLines = 1)
                     }
                     SegmentedButton(
                         selected = selectedSection == 2,
                         onClick = { selectedSection = 2 },
-                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 3),
-                        icon = { Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        shape = SegmentedButtonDefaults.itemShape(index = 2, count = 4),
+                        icon = { Icon(Icons.Rounded.School, contentDescription = null, modifier = Modifier.size(15.dp)) },
                         modifier = Modifier.testTag("programs_care_tab")
                     ) {
-                        Text("Programs", maxLines = 1)
+                        Text(stringResource(R.string.programs_tab_care), maxLines = 1)
+                    }
+                    SegmentedButton(
+                        selected = selectedSection == 3,
+                        onClick = { selectedSection = 3 },
+                        shape = SegmentedButtonDefaults.itemShape(index = 3, count = 4),
+                        icon = { Icon(Icons.Rounded.Headphones, contentDescription = null, modifier = Modifier.size(15.dp)) },
+                        modifier = Modifier.testTag("programs_khutbah_tab")
+                    ) {
+                        Text(tr("Khutbahs", "Khutbahs", "الخطب"), maxLines = 1)
                     }
                 }
             }
@@ -321,6 +397,105 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     onFontSizeChange = { arabicFontSizeSp = it },
                     showTranslation = showQuranTranslation,
                     onToggleTranslation = { showQuranTranslation = !showQuranTranslation },
+                    showTransliteration = showTransliteration,
+                    onToggleTransliteration = { showTransliteration = !showTransliteration },
+                    showInlineFootnotes = showInlineFootnotes,
+                    onToggleInlineFootnotes = { showInlineFootnotes = !showInlineFootnotes },
+                    readerTheme = readerTheme,
+                    onCycleReaderTheme = {
+                        readerTheme = when (readerTheme) {
+                            QuranReaderTheme.IVORY -> QuranReaderTheme.SEPIA
+                            QuranReaderTheme.SEPIA -> QuranReaderTheme.NIGHT
+                            QuranReaderTheme.NIGHT -> QuranReaderTheme.IVORY
+                        }
+                    },
+                    offlineStatusMap = offlineStatusMap,
+                    downloadingSurahNumber = downloadingSurahNumber,
+                    downloadProgressText = downloadProgressText,
+                    downloadProgressFraction = downloadProgressFraction,
+                    showOnlyOfflineSurahs = showOnlyOfflineSurahs,
+                    onToggleOnlyOfflineSurahs = { showOnlyOfflineSurahs = !showOnlyOfflineSurahs },
+                    totalOfflineBytes = totalOfflineBytes,
+                    onDownloadSurah = { content ->
+                        if (downloadingSurahNumber == null) {
+                            downloadingSurahNumber = content.summary.number
+                            downloadProgressFraction = 0f
+                            downloadProgressText = trText(appLanguage, "Preparing download...", "Préparation du téléchargement...", "جارٍ تجهيز التحميل...")
+                            scope.launch {
+                                val res = quranApiService.downloadSurahForOffline(content, selectedReciter) { done, total, msg ->
+                                    downloadProgressFraction = if (total > 0) done.toFloat() / total.toFloat() else 0f
+                                    downloadProgressText = msg
+                                }
+                                downloadingSurahNumber = null
+                                refreshOfflineStatuses()
+                                if (res.isSuccess) {
+                                    Toast.makeText(
+                                        context,
+                                        trText(
+                                            appLanguage,
+                                            "${content.summary.englishName} saved for offline reading, Tafsir & audio!",
+                                            "${content.summary.englishName} enregistrée hors ligne (lecture, Tafsir & audio) !",
+                                            "تم حفظ سورة ${content.summary.arabicName} للقراءة والتفسير والصوت دون إنترنت!"
+                                        ),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        trText(appLanguage, "Download failed: check internet connection.", "Échec du téléchargement : vérifiez la connexion.", "فشل التحميل: تحقق من الاتصال بالإنترنت."),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                    onDownloadSurahFromList = { summary ->
+                        if (downloadingSurahNumber == null) {
+                            downloadingSurahNumber = summary.number
+                            downloadProgressFraction = 0f
+                            downloadProgressText = trText(appLanguage, "Downloading ${summary.englishName}...", "Téléchargement de ${summary.englishName}...", "جارٍ تحميل سورة ${summary.arabicName}...")
+                            scope.launch {
+                                val res = quranApiService.downloadSurahByNumber(summary.number, selectedReciter) { done, total, msg ->
+                                    downloadProgressFraction = if (total > 0) done.toFloat() / total.toFloat() else 0f
+                                    downloadProgressText = msg
+                                }
+                                downloadingSurahNumber = null
+                                refreshOfflineStatuses()
+                                if (res.isSuccess) {
+                                    Toast.makeText(
+                                        context,
+                                        trText(
+                                            appLanguage,
+                                            "${summary.englishName} saved for offline use!",
+                                            "${summary.englishName} enregistrée hors ligne !",
+                                            "تم حفظ سورة ${summary.arabicName} للاستخدام دون إنترنت!"
+                                        ),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        trText(appLanguage, "Download failed: check internet connection.", "Échec du téléchargement : vérifiez la connexion.", "فشل التحميل: تحقق من الاتصال بالإنترنت."),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                    onDeleteOfflineSurah = { num ->
+                        scope.launch {
+                            quranApiService.deleteOfflineSurah(num, selectedReciter)
+                            refreshOfflineStatuses()
+                            Toast.makeText(
+                                context,
+                                trText(appLanguage, "Removed offline Surah download.", "Téléchargement hors ligne supprimé.", "تم حذف السورة المحفوظة دون إنترنت."),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    },
+                    onOpenTafsir = { num, name, ayah ->
+                        tafsirDialogTarget = Triple(num, name, ayah)
+                    },
                     onOpenSurah = { number ->
                         viewModel.openSurah(number)
                         scope.launch { listState.scrollToItem(0) }
@@ -360,33 +535,106 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                         if (!QuranVerseWidgetHelper.requestPinWidget(context)) {
                             Toast.makeText(
                                 context,
-                                "Long-press your home screen and open Widgets -> Masjid Umar to pin Qur'an verses.",
+                                trText(
+                                    appLanguage,
+                                    "Long-press your home screen and open Widgets -> Masjid Umar to pin Qur'an verses.",
+                                    "Appuyez longuement sur l'écran d'accueil puis Widgets -> Masjid Umar pour épingler les versets.",
+                                    "اضغط مطولًا على الشاشة الرئيسية وافتح الأدوات -> مسجد عمر لتثبيت آيات القرآن."
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                         }
                     }
                 )
+            } else if (selectedSection == 3) {
+                khutbahArchiveSection(
+                    viewModel = viewModel,
+                    khutbahsState = khutbahsState,
+                    playerState = khutbahPlayerState,
+                    canManage = canManageEducation,
+                    isAdmin = viewModel.adminAccess,
+                    onOpenFullSheet = { showFullKhutbahSheet = true },
+                    onAddClick = { showFullKhutbahSheet = true }
+                )
             } else if (selectedSection == 1) {
-                if (canManageEducation && archivedQuestionCount > 0) {
-                    item {
-                        FilterChip(
-                            selected = showArchivedQuestions,
-                            onClick = {
-                                showArchivedQuestions = !showArchivedQuestions
-                                currentQuestionIndex = 0
-                                selectedOptionIndex = null
+                val activeLesson = activeNoorulLesson
+                if (activeLesson != null) {
+                    item(key = "noorul_active_lesson") {
+                        NoorulBayanLessonView(
+                            lesson = activeLesson,
+                            speechHelper = arabicSpeechHelper,
+                            autoAdvanceEnabled = noorulProgress.autoAdvance,
+                            soundFxEnabled = noorulProgress.soundFxEnabled,
+                            onToggleAutoAdvance = { enabled ->
+                                scope.launch { noorulRepo.setAutoAdvance(enabled) }
                             },
-                            label = {
-                                Text(
-                                    if (showArchivedQuestions) "Hide archived ($archivedQuestionCount)"
-                                    else "Show archived ($archivedQuestionCount)"
-                                )
+                            onToggleSoundFx = { enabled ->
+                                scope.launch { noorulRepo.setSoundFxEnabled(enabled) }
                             },
-                            modifier = Modifier.testTag("toggle_archived_questions_chip")
+                            onCompleteLesson = { xp, solved ->
+                                scope.launch {
+                                    noorulRepo.recordLessonComplete(activeLesson.id, xp, solved)
+                                }
+                            },
+                            onExit = { activeNoorulLesson = null }
                         )
                     }
-                }
-                academyQuizSection(
+                } else {
+                    item(key = "academy_mode_switcher") {
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SegmentedButton(
+                                selected = academyMode == 0,
+                                onClick = { academyMode = 0 },
+                                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                modifier = Modifier.testTag("academy_noorul_bayan_tab")
+                            ) {
+                                Text(tr("Noorul Bayan", "Noorul Bayan", "نور البيان"), maxLines = 1)
+                            }
+                            SegmentedButton(
+                                selected = academyMode == 1,
+                                onClick = { academyMode = 1 },
+                                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                modifier = Modifier.testTag("academy_quiz_mcq_tab")
+                            ) {
+                                Text(tr("Islamic Quiz", "Quiz islamique", "اختبار إسلامي"), maxLines = 1)
+                            }
+                        }
+                    }
+
+                    if (academyMode == 0) {
+                        noorulBayanPathSection(
+                            progress = noorulProgress,
+                            showAlphabetChart = showAlphabetChart,
+                            onToggleAlphabetChart = { showAlphabetChart = !showAlphabetChart },
+                            onStartLesson = { lesson ->
+                                activeNoorulLesson = lesson
+                                scope.launch { listState.scrollToItem(0) }
+                            },
+                            onSpeakPreview = { ar, latin ->
+                                arabicSpeechHelper.speakArabic(ar, latin, slow = false)
+                            }
+                        )
+                    } else {
+                        if (canManageEducation && archivedQuestionCount > 0) {
+                            item {
+                                FilterChip(
+                                    selected = showArchivedQuestions,
+                                    onClick = {
+                                        showArchivedQuestions = !showArchivedQuestions
+                                        currentQuestionIndex = 0
+                                        selectedOptionIndex = null
+                                    },
+                                    label = {
+                                        Text(
+                                            if (showArchivedQuestions) tr("Hide archived ($archivedQuestionCount)", "Masquer archivées ($archivedQuestionCount)", "إخفاء المؤرشف ($archivedQuestionCount)")
+                                            else tr("Show archived ($archivedQuestionCount)", "Afficher archivées ($archivedQuestionCount)", "عرض المؤرشف ($archivedQuestionCount)")
+                                        )
+                                    },
+                                    modifier = Modifier.testTag("toggle_archived_questions_chip")
+                                )
+                            }
+                        }
+                        academyQuizSection(
                     questions = mergedAcademyQuestions,
                     progressList = academyProgressList,
                     selectedTopic = selectedAcademyTopic,
@@ -444,14 +692,21 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                         selectedOptionIndex = null
                                     }
                                     .onFailure { err ->
-                                        aiQuestionError = err.localizedMessage ?: "Could not generate question right now."
+                                        aiQuestionError = err.localizedMessage ?: trText(
+                                            appLanguage,
+                                            "Could not generate question right now.",
+                                            "Impossible de générer une question pour le moment.",
+                                            "تعذر إنشاء سؤال في الوقت الحالي."
+                                        )
                                     }
                                 isGeneratingAiQuestion = false
                             }
                         }
                     },
                     onOpenAddQuestion = { showCreateQuestionDialog = true }
-                )
+                        )
+                    }
+                }
             } else {
                 // Featured Education Banner
                 item {
@@ -463,7 +718,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_quran_study_1797620507256),
-                            contentDescription = "Madarassatu L-Ummah learning hall",
+                            contentDescription = tr("Madarassatu L-Ummah learning hall", "Salle d'étude Madarassatu L-Ummah", "قاعة مدرسة الأمة"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -482,7 +737,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 .padding(18.dp)
                         ) {
                             InfoBadge(
-                                label = "Islamic Education",
+                                label = tr("Islamic Education", "Éducation islamique", "التعليم الإسلامي"),
                                 containerColor = MaterialTheme.colorScheme.secondary,
                                 contentColor = Color.White
                             )
@@ -493,7 +748,11 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 color = Color.White
                             )
                             Text(
-                                text = "Qur'an classes for all ages, Men's Study Circles & An-Nur Women's Group",
+                                text = tr(
+                                    "Qur'an classes for all ages, Men's Study Circles & An-Nur Women's Group",
+                                    "Cours de Coran pour tous âges, cercles d'hommes & groupe An-Nur",
+                                    "حلقات القرآن لجميع الأعمار وحلقات الرجال ومجموعة النور للنساء"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
@@ -504,8 +763,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 // Core Mosque Circles
                 item {
                     SectionHeader(
-                        title = "Core Study Circles",
-                        subtitle = "Dedicated learning spaces for every generation"
+                        title = tr("Core Study Circles", "Cercles d'étude principaux", "حلقات العلم الأساسية"),
+                        subtitle = tr("Dedicated learning spaces for every generation", "Des espaces d'apprentissage pour chaque génération", "مساحات تعليمية مخصصة لكل جيل")
                     )
                 }
 
@@ -517,8 +776,12 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 if (enrollments.isNotEmpty()) {
                     item {
                         SectionHeader(
-                            title = "My Learning Progress",
-                            subtitle = "${enrollments.size} active enrollment${if (enrollments.size == 1) "" else "s"}"
+                            title = tr("My Learning Progress", "Ma progression", "تقدمي التعليمي"),
+                            subtitle = tr(
+                                "${enrollments.size} active enrollment${if (enrollments.size == 1) "" else "s"}",
+                                "${enrollments.size} inscription${if (enrollments.size == 1) "" else "s"} active${if (enrollments.size == 1) "" else "s"}",
+                                "${enrollments.size} تسجيل نشط"
+                            )
                         )
                     }
                     items(enrollments, key = { it.id }) { enrollment ->
@@ -532,9 +795,13 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 // Live Programs Catalog
                 item {
                     SectionHeader(
-                        title = "Enrolled Class Catalog",
-                        subtitle = if (canManageEducation) "Managed live by Educators & Admins" else "Live classes managed by Madarassatu faculty",
-                        actionLabel = if (canManageEducation) "Add Class" else null,
+                        title = tr("Enrolled Class Catalog", "Catalogue des cours", "دليل الحلقات والدروس"),
+                        subtitle = if (canManageEducation) {
+                            tr("Managed live by Educators & Admins", "Géré en direct par les enseignants et admins", "يدار مباشرة بواسطة المعلمين والمشرفين")
+                        } else {
+                            tr("Live classes managed by Madarassatu faculty", "Cours en direct animés par les enseignants de Madarassatu", "حلقات مباشرة بإشراف هيئة التدريس")
+                        },
+                        actionLabel = if (canManageEducation) tr("Add Class", "Ajouter", "إضافة حلقة") else null,
                         onActionClick = if (canManageEducation) {
                             { showCreateProgramDialog = true }
                         } else null
@@ -549,13 +816,13 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                         FilterChip(
                             selected = selectedTrack == null,
                             onClick = { selectedTrack = null },
-                            label = { Text("All Tracks") }
+                            label = { Text(tr("All Tracks", "Tous les parcours", "جميع المسارات")) }
                         )
                         LearningTrack.entries.forEach { track ->
                             FilterChip(
                                 selected = selectedTrack == track,
                                 onClick = { selectedTrack = track },
-                                label = { Text(track.label) }
+                                label = { Text(localizedLearningTrack(track)) }
                             )
                         }
                     }
@@ -566,7 +833,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.AutoStories,
-                            title = "Could not load programs",
+                            title = tr("Could not load programs", "Impossible de charger les cours", "تعذر تحميل البرامج"),
                             message = state.message
                         )
                     }
@@ -587,8 +854,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                     onClick = { showArchivedPrograms = !showArchivedPrograms },
                                     label = {
                                         Text(
-                                            if (showArchivedPrograms) "Hide archived ($archivedPrograms)"
-                                            else "Show archived ($archivedPrograms)"
+                                            if (showArchivedPrograms) tr("Hide archived ($archivedPrograms)", "Masquer archivés ($archivedPrograms)", "إخفاء المؤرشف ($archivedPrograms)")
+                                            else tr("Show archived ($archivedPrograms)", "Afficher archivés ($archivedPrograms)", "عرض المؤرشف ($archivedPrograms)")
                                         )
                                     },
                                     modifier = Modifier.testTag("toggle_archived_programs_chip")
@@ -599,8 +866,12 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.AutoStories,
-                                    title = "No live classes posted yet",
-                                    message = "Educators and Admins publish Madarassatu L-Ummah cohorts, Tajweed tracks, and circle schedules here.",
+                                    title = tr("No live classes posted yet", "Aucun cours publié", "لا توجد حلقات منشورة بعد"),
+                                    message = tr(
+                                        "Educators and Admins publish Madarassatu L-Ummah cohorts, Tajweed tracks, and circle schedules here.",
+                                        "Les enseignants et admins publient ici les sessions, parcours de Tajwid et horaires des cercles.",
+                                        "ينشر المعلمون والمشرفون هنا مجموعات المدرسة ومسارات التجويد وجداول الحلقات."
+                                    ),
                                     action = if (canManageEducation) {
                                         {
                                             FilledTonalButton(
@@ -609,7 +880,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                             ) {
                                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("Add Class")
+                                                Text(tr("Add Class", "Ajouter un cours", "إضافة حلقة"))
                                             }
                                         }
                                     } else null
@@ -642,9 +913,9 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 // Collapsible Handbooks & Guides (keeps Programs tab clean & uncluttered)
                 item {
                     SectionHeader(
-                        title = "Handbooks & Guides",
-                        subtitle = "Reference packs for families and students",
-                        actionLabel = if (showHandbooks) "Hide" else "Show (${MosqueInfoData.studyMaterials.size})",
+                        title = tr("Handbooks & Guides", "Guides & Manuels", "الأدلة والكتيبات"),
+                        subtitle = tr("Reference packs for families and students", "Ressources de référence pour familles et étudiants", "مراجع تعليمية للأسر والطلاب"),
+                        actionLabel = if (showHandbooks) tr("Hide", "Masquer", "إخفاء") else tr("Show (${MosqueInfoData.studyMaterials.size})", "Afficher (${MosqueInfoData.studyMaterials.size})", "عرض (${MosqueInfoData.studyMaterials.size})"),
                         onActionClick = { showHandbooks = !showHandbooks }
                     )
                 }
@@ -711,7 +982,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     ) {
                         Image(
                             painter = painterResource(id = R.drawable.img_community_hall_1797620510409),
-                            contentDescription = "Masjidul Umar community courtyard",
+                            contentDescription = tr("Masjidul Umar community courtyard", "Cour communautaire de Masjidul Umar", "فناء مجتمع مسجد عمر"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -730,18 +1001,22 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                 .padding(18.dp)
                         ) {
                             InfoBadge(
-                                label = "Worship & Life Milestones",
+                                label = tr("Worship & Life Milestones", "Culte & Étapes de vie", "العبادة ومحطات الحياة"),
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = Color.White
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
-                                text = "Nikah, Aqiqah & Care",
+                                text = tr("Nikah, Aqiqah & Care", "Nikah, Aqiqa & Soutien", "النكاح والعقيقة والرعاية"),
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = Color.White
                             )
                             Text(
-                                text = "Eid gatherings, marriages, naming ceremonies & confidential Baitul Mal aid",
+                                text = tr(
+                                    "Eid gatherings, marriages, naming ceremonies & confidential Baitul Mal aid",
+                                    "Célébrations de l'Aïd, mariages, baptêmes et aide confidentielle du Baitul Mal",
+                                    "لقاءات العيد والزواج والعقيقة ومساعدات بيت المال السرية"
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.9f)
                             )
@@ -752,8 +1027,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 // Ceremonies & Pastoral Services
                 item {
                     SectionHeader(
-                        title = "Ceremonies & Support Desk",
-                        subtitle = "Submit confidential requests directly to leadership"
+                        title = tr("Ceremonies & Support Desk", "Cérémonies & Bureau d'aide", "المناسبات ومكتب الدعم"),
+                        subtitle = tr("Submit confidential requests directly to leadership", "Envoyez des demandes confidentielles à la direction", "أرسل طلبات سرية مباشرة إلى الإدارة")
                     )
                 }
 
@@ -770,9 +1045,9 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 // Active Community Initiatives
                 item {
                     SectionHeader(
-                        title = "Community Initiatives",
-                        subtitle = "An-Nur outreach, youth mentorship & volunteer drives",
-                        actionLabel = if (viewModel.adminAccess) "New" else null,
+                        title = tr("Community Initiatives", "Initiatives communautaires", "المبادرات المجتمعية"),
+                        subtitle = tr("An-Nur outreach, youth mentorship & volunteer drives", "Action An-Nur, mentorat jeunesse et bénévolat", "أنشطة النور وإرشاد الشباب وحملات التطوع"),
+                        actionLabel = if (viewModel.adminAccess) tr("New", "Nouveau", "جديد") else null,
                         onActionClick = if (viewModel.adminAccess) {
                             { showCreateInitiativeDialog = true }
                         } else null
@@ -787,13 +1062,13 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                         FilterChip(
                             selected = selectedInitiativeCategory == null,
                             onClick = { selectedInitiativeCategory = null },
-                            label = { Text("All") }
+                            label = { Text(tr("All", "Tout", "الكل")) }
                         )
                         InitiativeCategory.entries.forEach { cat ->
                             FilterChip(
                                 selected = selectedInitiativeCategory == cat,
                                 onClick = { selectedInitiativeCategory = cat },
-                                label = { Text(cat.label) }
+                                label = { Text(localizedInitiativeCategory(cat)) }
                             )
                         }
                     }
@@ -804,7 +1079,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Groups,
-                            title = "Unable to load initiatives",
+                            title = tr("Unable to load initiatives", "Impossible de charger les initiatives", "تعذر تحميل المبادرات"),
                             message = state.message
                         )
                     }
@@ -818,8 +1093,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.Handshake,
-                                    title = "No initiatives posted yet",
-                                    message = "Volunteer drives, Eid preparations, and An-Nur community projects appear here.",
+                                    title = tr("No initiatives posted yet", "Aucune initiative publiée", "لا توجد مبادرات منشورة بعد"),
+                                    message = tr("Volunteer drives, Eid preparations, and An-Nur community projects appear here.", "Les actions bénévoles, préparatifs de l'Aïd et projets An-Nur apparaissent ici.", "تظهر هنا حملات التطوع وتحضيرات العيد ومشاريع مجموعة النور."),
                                     action = if (viewModel.adminAccess) {
                                         {
                                             FilledTonalButton(
@@ -828,7 +1103,7 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                                             ) {
                                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("Add Initiative")
+                                                Text(tr("Add Initiative", "Ajouter une initiative", "إضافة مبادرة"))
                                             }
                                         }
                                     } else null
@@ -858,8 +1133,8 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                 if (myRequests.isNotEmpty()) {
                     item {
                         SectionHeader(
-                            title = "My Ceremony & Aid Requests",
-                            subtitle = "Private to you and mosque administrators"
+                            title = tr("My Ceremony & Aid Requests", "Mes demandes de cérémonie & aide", "طلباتي للمناسبات والمساعدة"),
+                            subtitle = tr("Private to you and mosque administrators", "Confidentiel : visible par vous et les admins", "خاص بك وبإدارة المسجد")
                         )
                     }
                     items(myRequests, key = { it.id }) { request ->
@@ -886,7 +1161,36 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
                     .align(Alignment.BottomCenter)
                     .padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
             )
+        } else if (selectedSection == 3 && khutbahPlayerState.recordingId.isNotBlank()) {
+            KhutbahPersistentPlayerBar(
+                state = khutbahPlayerState,
+                onTogglePause = { KhutbahPlaybackService.togglePause(context) },
+                onSeek = { KhutbahPlaybackService.seekTo(context, it) },
+                onSkipBack = { KhutbahPlaybackService.skipBy(context, -15_000L) },
+                onSkipForward = { KhutbahPlaybackService.skipBy(context, 15_000L) },
+                onCycleSpeed = {
+                    val next = when (khutbahPlayerState.playbackSpeed) {
+                        1.0f -> 1.25f
+                        1.25f -> 1.5f
+                        else -> 1.0f
+                    }
+                    KhutbahPlaybackService.setSpeed(context, next)
+                },
+                onStop = { KhutbahPlaybackService.stop(context) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 84.dp)
+            )
         }
+    }
+
+    if (showFullKhutbahSheet) {
+        KhutbahArchiveSheet(
+            viewModel = viewModel,
+            canManage = canManageEducation,
+            isAdmin = viewModel.adminAccess,
+            onDismiss = { showFullKhutbahSheet = false }
+        )
     }
 
     bookmarkDialogTarget?.let { (surahNumber, surahName, ayah) ->
@@ -917,6 +1221,32 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
         )
     }
 
+    tafsirDialogTarget?.let { (surahNumber, surahName, ayah) ->
+        val isSaved = savedAyahBookmarks.any {
+            it.surahNumber == surahNumber.toLong() && it.ayahNumber == ayah.numberInSurah.toLong()
+        }
+        val currentAyahs = (currentSurahState as? UiState.Success)?.data?.ayahs ?: listOf(ayah)
+        QuranTafsirSheet(
+            surahNumber = surahNumber,
+            surahName = surahName,
+            ayah = ayah,
+            allAyahs = currentAyahs,
+            isBookmarked = isSaved,
+            quranApiService = quranApiService,
+            onSelectAyah = { nextAyah ->
+                tafsirDialogTarget = Triple(surahNumber, surahName, nextAyah)
+            },
+            onPlayAyah = { target ->
+                audioController.toggleAyah(target, surahNumber, surahName, currentAyahs)
+            },
+            onBookmarkClick = { target ->
+                tafsirDialogTarget = null
+                bookmarkDialogTarget = Triple(surahNumber, surahName, target)
+            },
+            onDismiss = { tafsirDialogTarget = null }
+        )
+    }
+
     if (showCreateProgramDialog || editingProgram != null) {
         val editing = editingProgram
         CreateProgramDialog(
@@ -939,9 +1269,13 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
 
     deletingProgram?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Program",
-            message = "Permanently remove \"${target.title}\"? Member enrollment logs remain intact.",
-            confirmLabel = "Delete",
+            title = tr("Delete Program", "Supprimer le programme", "حذف البرنامج"),
+            message = tr(
+                "Permanently remove \"${target.title}\"? Member enrollment logs remain intact.",
+                "Supprimer définitivement « ${target.title} » ? Les inscriptions restent conservées.",
+                "هل تريد حذف \"${target.title}\" نهائيًا؟ ستبقى سجلات التسجيل محفوظة."
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingProgram = null },
             onConfirm = {
                 viewModel.deleteProgram(target.id)
@@ -1010,9 +1344,13 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
 
     deletingQuestion?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Academy Question",
-            message = "Permanently remove this question from the live Islamic Academy?",
-            confirmLabel = "Delete",
+            title = tr("Delete Academy Question", "Supprimer la question", "حذف سؤال الأكاديمية"),
+            message = tr(
+                "Permanently remove this question from the live Islamic Academy?",
+                "Supprimer définitivement cette question de l'Académie ?",
+                "هل تريد حذف هذا السؤال نهائيًا من الأكاديمية؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingQuestion = null },
             onConfirm = {
                 viewModel.deleteAcademyQuestion(target.id)
@@ -1025,9 +1363,13 @@ fun ProgramsScreen(viewModel: MasjidViewModel) {
 
     deletingServiceRequest?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Service Request?",
-            message = "Permanently remove \"${target.subject}\" from your confidential requests?",
-            confirmLabel = "Delete",
+            title = tr("Delete Service Request?", "Supprimer la demande ?", "حذف الطلب؟"),
+            message = tr(
+                "Permanently remove \"${target.subject}\" from your confidential requests?",
+                "Supprimer définitivement « ${target.subject} » de vos demandes confidentielles ?",
+                "هل تريد حذف \"${target.subject}\" نهائيًا من طلباتك السرية؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingServiceRequest = null },
             onConfirm = {
                 viewModel.deleteServiceRequest(target.userId.ifBlank { viewModel.currentUserId }, target.id)
@@ -1128,7 +1470,7 @@ private fun CeremonyServiceCard(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                 modifier = Modifier.testTag("request_service_${service.category.name.lowercase()}")
             ) {
-                Text("Request")
+                Text(tr("Request", "Demander", "طلب"))
             }
         }
     }
@@ -1163,7 +1505,7 @@ private fun EnrollmentProgressCard(
                     modifier = Modifier.weight(1f)
                 )
                 InfoBadge(
-                    label = if (completed) "Completed" else "${enrollment.completedLessons}/$total",
+                    label = if (completed) tr("Completed", "Terminé", "مكتمل") else "${enrollment.completedLessons}/$total",
                     containerColor = MaterialTheme.colorScheme.primary,
                     contentColor = MaterialTheme.colorScheme.onPrimary
                 )
@@ -1187,7 +1529,7 @@ private fun EnrollmentProgressCard(
                 ) {
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (completed) "Finished" else "Log Next Lesson")
+                    Text(if (completed) tr("Finished", "Terminé", "انتهى") else tr("Log Next Lesson", "Valider la leçon", "تسجيل الدرس التالي"))
                 }
             }
         }
@@ -1230,21 +1572,21 @@ private fun LearningProgramCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    InfoBadge(label = LearningTrack.safeValueOf(program.track).label)
+                    InfoBadge(label = localizedLearningTrack(LearningTrack.safeValueOf(program.track)))
                     InfoBadge(
-                        label = LearningLevel.safeValueOf(program.level).label,
+                        label = localizedLearningLevel(LearningLevel.safeValueOf(program.level)),
                         containerColor = MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (isArchived) {
                         InfoBadge(
-                            label = "Archived",
+                            label = tr("Archived", "Archivé", "مؤرشف"),
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else if (isClosed) {
                         InfoBadge(
-                            label = "Closed",
+                            label = tr("Closed", "Fermé", "مغلق"),
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
@@ -1252,7 +1594,7 @@ private fun LearningProgramCard(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "${program.totalLessons} lessons",
+                        text = tr("${program.totalLessons} lessons", "${program.totalLessons} leçons", "${program.totalLessons} درس"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1292,14 +1634,14 @@ private fun LearningProgramCard(
                         }
                     }
                     when {
-                        isArchived -> FilledTonalButton(onClick = {}, enabled = false) { Text("Archived") }
-                        isClosed -> FilledTonalButton(onClick = {}, enabled = false) { Text("Closed") }
-                        enrolled -> FilledTonalButton(onClick = {}, enabled = false) { Text("Enrolled") }
+                        isArchived -> FilledTonalButton(onClick = {}, enabled = false) { Text(tr("Archived", "Archivé", "مؤرشف")) }
+                        isClosed -> FilledTonalButton(onClick = {}, enabled = false) { Text(tr("Closed", "Fermé", "مغلق")) }
+                        enrolled -> FilledTonalButton(onClick = {}, enabled = false) { Text(tr("Enrolled", "Inscrit", "مسجل")) }
                         else -> {
                             Button(
                                 onClick = onEnroll,
                                 modifier = Modifier.testTag("enroll_program_button_${program.id}")
-                            ) { Text("Enroll") }
+                            ) { Text(tr("Enroll", "S'inscrire", "تسجيل")) }
                         }
                     }
                 }
@@ -1327,9 +1669,9 @@ private fun InitiativeCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoBadge(label = InitiativeCategory.safeValueOf(initiative.category).label)
+                InfoBadge(label = localizedInitiativeCategory(InitiativeCategory.safeValueOf(initiative.category)))
                 Text(
-                    text = "${initiative.spotsAvailable} spots",
+                    text = tr("${initiative.spotsAvailable} spots", "${initiative.spotsAvailable} places", "${initiative.spotsAvailable} مقعد"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1361,13 +1703,13 @@ private fun InitiativeCard(
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Joined")
+                        Text(tr("Joined", "Inscrit", "منضم"))
                     }
                 } else {
                     Button(
                         onClick = onToggleJoin,
                         modifier = Modifier.testTag("join_initiative_button_${initiative.id}")
-                    ) { Text("Volunteer") }
+                    ) { Text(tr("Volunteer", "Bénévole", "تطوع")) }
                 }
             }
         }
@@ -1396,9 +1738,9 @@ private fun ServiceRequestCard(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    InfoBadge(label = ServiceRequestCategory.safeValueOf(request.category).label)
+                    InfoBadge(label = localizedServiceRequestCategory(ServiceRequestCategory.safeValueOf(request.category)))
                     InfoBadge(
-                        label = request.status.replace('_', ' '),
+                        label = localizedRequestStatus(request.status),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -1409,7 +1751,7 @@ private fun ServiceRequestCard(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete request ${request.subject}",
+                        contentDescription = tr("Delete request ${request.subject}", "Supprimer la demande ${request.subject}", "حذف الطلب ${request.subject}"),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1435,7 +1777,7 @@ private fun SubmitServiceRequestDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Confidential Request", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Confidential Request", "Demande confidentielle", "طلب سري"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
@@ -1443,20 +1785,20 @@ private fun SubmitServiceRequestDialog(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     ServiceRequestCategory.entries.forEach { cat ->
-                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat.label) })
+                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(localizedServiceRequestCategory(cat)) })
                     }
                 }
                 OutlinedTextField(
                     value = subject,
                     onValueChange = { subject = it },
-                    label = { Text("Subject") },
+                    label = { Text(tr("Subject", "Objet", "الموضوع")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("support_subject_input")
                 )
                 OutlinedTextField(
                     value = details,
                     onValueChange = { details = it },
-                    label = { Text("Details (preferred date, family notes, etc.)") },
+                    label = { Text(tr("Details (preferred date, family notes, etc.)", "Détails (date souhaitée, notes, etc.)", "التفاصيل (التاريخ المفضل، ملاحظات...)")) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("support_details_input")
                 )
@@ -1467,9 +1809,9 @@ private fun SubmitServiceRequestDialog(
                 onClick = { onSubmit(category, subject, details) },
                 enabled = subject.trim().length >= 3 && details.trim().length >= 10,
                 modifier = Modifier.testTag("submit_support_request_button")
-            ) { Text("Submit") }
+            ) { Text(tr("Submit", "Envoyer", "إرسال")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }
 
@@ -1491,27 +1833,28 @@ private fun CreateProgramDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initial != null) "Edit Learning Program" else "Add Learning Program",
+                if (initial != null) tr("Edit Learning Program", "Modifier le programme", "تعديل البرنامج التعليمي")
+                else tr("Add Learning Program", "Ajouter un programme", "إضافة برنامج تعليمي"),
                 style = MaterialTheme.typography.headlineSmall
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = instructor, onValueChange = { instructor = it }, label = { Text("Instructor") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Summary") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(tr("Title", "Titre", "العنوان")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = instructor, onValueChange = { instructor = it }, label = { Text(tr("Instructor", "Enseignant", "المعلم")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text(tr("Summary", "Résumé", "الملخص")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = schedule, onValueChange = { schedule = it }, label = { Text("Schedule") }, singleLine = true, modifier = Modifier.weight(1.4f))
-                    OutlinedTextField(value = lessonsText, onValueChange = { lessonsText = it.filter(Char::isDigit) }, label = { Text("Lessons") }, singleLine = true, modifier = Modifier.weight(0.6f))
+                    OutlinedTextField(value = schedule, onValueChange = { schedule = it }, label = { Text(tr("Schedule", "Horaire", "الجدول")) }, singleLine = true, modifier = Modifier.weight(1.4f))
+                    OutlinedTextField(value = lessonsText, onValueChange = { lessonsText = it.filter(Char::isDigit) }, label = { Text(tr("Lessons", "Leçons", "الدروس")) }, singleLine = true, modifier = Modifier.weight(0.6f))
                 }
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LearningTrack.entries.forEach { t ->
-                        FilterChip(selected = track == t, onClick = { track = t }, label = { Text(t.label) })
+                        FilterChip(selected = track == t, onClick = { track = t }, label = { Text(localizedLearningTrack(t)) })
                     }
                 }
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     LearningLevel.entries.forEach { l ->
-                        FilterChip(selected = level == l, onClick = { level = l }, label = { Text(l.label) })
+                        FilterChip(selected = level == l, onClick = { level = l }, label = { Text(localizedLearningLevel(l)) })
                     }
                 }
             }
@@ -1524,9 +1867,9 @@ private fun CreateProgramDialog(
                 },
                 enabled = title.trim().length >= 3 && instructor.trim().length >= 2 && summary.trim().length >= 5,
                 modifier = Modifier.testTag("submit_program_button")
-            ) { Text(if (initial != null) "Save" else "Add") }
+            ) { Text(if (initial != null) tr("Save", "Enregistrer", "حفظ") else tr("Add", "Ajouter", "إضافة")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }
 
@@ -1543,16 +1886,16 @@ private fun CreateInitiativeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("New Community Initiative", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("New Community Initiative", "Nouvelle initiative", "مبادرة مجتمعية جديدة"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Summary") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = schedule, onValueChange = { schedule = it }, label = { Text("Schedule") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = coordinator, onValueChange = { coordinator = it }, label = { Text("Coordinator") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(tr("Title", "Titre", "العنوان")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text(tr("Summary", "Résumé", "الملخص")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = schedule, onValueChange = { schedule = it }, label = { Text(tr("Schedule", "Horaire", "الجدول")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = coordinator, onValueChange = { coordinator = it }, label = { Text(tr("Coordinator", "Coordinateur", "المنسق")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     InitiativeCategory.entries.forEach { cat ->
-                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(cat.label) })
+                        FilterChip(selected = category == cat, onClick = { category = cat }, label = { Text(localizedInitiativeCategory(cat)) })
                     }
                 }
             }
@@ -1562,8 +1905,58 @@ private fun CreateInitiativeDialog(
                 onClick = { onSubmit(title, summary, category, schedule, coordinator, 30L) },
                 enabled = title.trim().length >= 3 && summary.trim().length >= 5,
                 modifier = Modifier.testTag("submit_initiative_button")
-            ) { Text("Publish") }
+            ) { Text(tr("Publish", "Publier", "نشر")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
+}
+
+@Composable
+private fun localizedLearningTrack(track: LearningTrack): String = when (track) {
+    LearningTrack.QURAN -> tr(track.label, "Coran", "القرآن")
+    LearningTrack.TAJWEED -> tr(track.label, "Tajwid", "التجويد")
+    LearningTrack.ARABIC -> tr(track.label, "Arabe", "اللغة العربية")
+    LearningTrack.FIQH -> tr(track.label, "Fiqh", "الفقه")
+    LearningTrack.SEERAH -> tr(track.label, "Sîrah", "السيرة")
+    LearningTrack.YOUTH -> tr(track.label, "An-Nur / Jeunesse", "النور / الشباب")
+}
+
+@Composable
+private fun localizedLearningLevel(level: LearningLevel): String = when (level) {
+    LearningLevel.BEGINNER -> tr(level.label, "Débutant", "مبتدئ")
+    LearningLevel.INTERMEDIATE -> tr(level.label, "Intermédiaire", "متوسط")
+    LearningLevel.ADVANCED -> tr(level.label, "Avancé", "متقدم")
+    LearningLevel.ALL_LEVELS -> tr(level.label, "Tous âges", "جميع الأعمار")
+}
+
+@Composable
+private fun localizedInitiativeCategory(cat: InitiativeCategory): String = when (cat) {
+    InitiativeCategory.SUPPORT -> tr(cat.label, "Baitul Mal", "بيت المال")
+    InitiativeCategory.YOUTH -> tr(cat.label, "Jeunesse", "الشباب")
+    InitiativeCategory.SOCIAL -> tr(cat.label, "An-Nur & Social", "النور والاجتماعي")
+    InitiativeCategory.VOLUNTEER -> tr(cat.label, "Bénévolat", "التطوع")
+}
+
+@Composable
+internal fun localizedServiceRequestCategory(cat: ServiceRequestCategory): String = when (cat) {
+    ServiceRequestCategory.NIKAH -> tr(cat.label, "Mariage (Nikah)", "الزواج (النكاح)")
+    ServiceRequestCategory.AQIQAH -> tr(cat.label, "Baptême (Aqiqa)", "العقيقة")
+    ServiceRequestCategory.ZAKAT_AID -> tr(cat.label, "Aide Baitul Mal", "مساعدة بيت المال")
+    ServiceRequestCategory.FAMILY -> tr(cat.label, "Soutien familial", "دعم الأسرة")
+    ServiceRequestCategory.COUNSELING -> tr(cat.label, "Conseil", "استشارة")
+    ServiceRequestCategory.NEW_MUSLIM -> tr(cat.label, "Nouveaux musulmans", "رعاية المسلمين الجدد")
+    ServiceRequestCategory.OTHER -> tr(cat.label, "Autre", "أخرى")
+}
+
+@Composable
+internal fun localizedRequestStatus(status: String): String = when (status) {
+    "SUBMITTED" -> tr("SUBMITTED", "ENVOYÉ", "تم الإرسال")
+    "IN_REVIEW" -> tr("IN REVIEW", "EN REVUE", "قيد المراجعة")
+    "RESOLVED" -> tr("RESOLVED", "RÉSOLU", "تم الحل")
+    "PENDING" -> tr("PENDING", "EN ATTENTE", "قيد الانتظار")
+    "APPROVED" -> tr("APPROVED", "APPROUVÉ", "معتمد")
+    "REJECTED" -> tr("REJECTED", "REFUSÉ", "مرفوض")
+    "OPEN" -> tr("OPEN", "OUVERT", "مفتوح")
+    "DISMISSED" -> tr("DISMISSED", "REJETÉ", "مرفوض")
+    else -> status.replace('_', ' ')
 }

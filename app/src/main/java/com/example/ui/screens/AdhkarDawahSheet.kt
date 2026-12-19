@@ -62,6 +62,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.AdhkarDawahData
 import com.example.data.DhikrItem
 import com.example.data.AdhkarPeriod
+import com.example.data.tr
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChampagneGoldInk
 import com.example.ui.theme.DeepEmeraldCard
@@ -101,12 +102,12 @@ fun AdhkarDawahDialog(
                     title = {
                         Column {
                             Text(
-                                text = "Daily Adhkar & Da'wah",
+                                text = tr("Daily Adhkar & Da'wah", "Adhkar & Da'wah quotidiens", "الأذكار والدعوة اليومية"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Works offline · Scheduled reminders & Tasbih",
+                                text = tr("Works offline · Scheduled reminders & Tasbih", "Hors ligne · Rappels programmés et Tasbih", "يعمل دون إنترنت · تذكيرات مجدولة وتسبيح"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -117,7 +118,7 @@ fun AdhkarDawahDialog(
                             onClick = onDismiss,
                             modifier = Modifier.testTag("adhkar_back_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Close Adhkar")
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = tr("Close Adhkar", "Fermer", "إغلاق الأذكار"))
                         }
                     }
                 )
@@ -150,13 +151,14 @@ fun AdhkarDawahDialog(
                                     color = ChampagneGold
                                 ) {
                                     Text(
-                                        text = "TODAY'S DA'WAH",
+                                        text = tr("TODAY'S DA'WAH", "DA'WAH DU JOUR", "دعوة اليوم"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ChampagneGoldInk,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
+                                val shareDawahTitle = tr("Share Da'wah", "Partager le rappel", "مشاركة التذكير")
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     IconButton(
                                         onClick = {
@@ -166,7 +168,7 @@ fun AdhkarDawahDialog(
                                     ) {
                                         Icon(
                                             Icons.Rounded.Refresh,
-                                            contentDescription = "Next Da'wah reminder",
+                                            contentDescription = tr("Next Da'wah reminder", "Rappel suivant", "التذكير التالي"),
                                             tint = Color.White
                                         )
                                     }
@@ -177,13 +179,13 @@ fun AdhkarDawahDialog(
                                                 putExtra(Intent.EXTRA_TEXT, shareText)
                                                 type = "text/plain"
                                             }
-                                            context.startActivity(Intent.createChooser(sendIntent, "Share Da'wah"))
+                                            runCatching { context.startActivity(Intent.createChooser(sendIntent, shareDawahTitle)) }
                                         },
                                         modifier = Modifier.testTag("share_dawah_button")
                                     ) {
                                         Icon(
                                             Icons.Rounded.Share,
-                                            contentDescription = "Share Da'wah",
+                                            contentDescription = shareDawahTitle,
                                             tint = Color.White
                                         )
                                     }
@@ -246,7 +248,7 @@ fun AdhkarDawahDialog(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "Offline Daily Reminder Alarms",
+                                    text = tr("Offline Daily Reminder Alarms", "Alarmes quotidiennes hors ligne", "منبهات التذكير اليومي دون إنترنت"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -257,8 +259,8 @@ fun AdhkarDawahDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Morning & Evening Adhkar", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                    Text("6:15 AM & 5:30 PM daily", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr("Morning & Evening Adhkar", "Adhkar du matin et du soir", "أذكار الصباح والمساء"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(tr("6:15 AM & 5:30 PM daily", "06h15 & 17h30 chaque jour", "6:15 صباحاً و 5:30 مساءً يومياً"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Switch(
                                     checked = adhkarAlertsEnabled,
@@ -272,8 +274,8 @@ fun AdhkarDawahDialog(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("Daily Da'wah Reminder", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                                    Text("12:45 PM daily offline inspiration", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(tr("Daily Da'wah Reminder", "Rappel Da'wah quotidien", "تذكير الدعوة اليومي"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                    Text(tr("12:45 PM daily offline inspiration", "12h45 inspiration hors ligne", "12:45 ظهراً يومياً دون إنترنت"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Switch(
                                     checked = dawahAlertsEnabled,
@@ -288,10 +290,16 @@ fun AdhkarDawahDialog(
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(AdhkarPeriod.entries) { period ->
+                            val periodLabel = when (period) {
+                                AdhkarPeriod.MORNING -> tr("Morning", "Matin", "الصباح")
+                                AdhkarPeriod.EVENING -> tr("Evening", "Soir", "المساء")
+                                AdhkarPeriod.AFTER_SALAH -> tr("After Salah", "Après la prière", "بعد الصلاة")
+                                AdhkarPeriod.SLEEP -> tr("Before Sleep", "Avant de dormir", "قبل النوم")
+                            }
                             FilterChip(
                                 selected = selectedPeriod == period,
                                 onClick = { selectedPeriod = period },
-                                label = { Text(period.label) },
+                                label = { Text(periodLabel) },
                                 modifier = Modifier.testTag("adhkar_period_${period.name.lowercase()}")
                             )
                         }
@@ -409,11 +417,14 @@ private fun AdhkarTasbihCard(
                 ) {
                     Icon(Icons.Rounded.TouchApp, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(if (completed) "Completed · Reset" else "Count Dhikr")
+                    Text(
+                        if (completed) tr("Completed · Reset", "Terminé · Réinitialiser", "اكتمل · إعادة")
+                        else tr("Count Dhikr", "Compter", "تسبيح")
+                    )
                 }
                 if (currentCount > 0) {
                     OutlinedButton(onClick = onReset) {
-                        Text("Reset")
+                        Text(tr("Reset", "Réinitialiser", "إعادة"))
                     }
                 }
             }

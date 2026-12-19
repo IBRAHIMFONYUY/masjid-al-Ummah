@@ -62,6 +62,10 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -77,6 +81,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -110,6 +119,7 @@ import com.example.data.Announcement
 import com.example.data.AnnouncementCategory
 import com.example.data.EventCategory
 import com.example.data.LivePrayerData
+import com.example.data.LocalAppLanguage
 import com.example.data.MemberRole
 import com.example.data.MosqueEvent
 import com.example.data.MosqueInfoData
@@ -117,6 +127,8 @@ import com.example.data.NextPrayerCountdown
 import com.example.data.NotificationHelper
 import com.example.data.QiblaCalculator
 import com.example.data.UiState
+import com.example.data.tr
+import com.example.data.trText
 import com.example.ui.MasjidViewModel
 import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.ConfirmDeleteDialog
@@ -144,6 +156,7 @@ fun HomeScreen(
     onOpenBaitulMal: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val announcementsState by viewModel.announcementsState.collectAsStateWithLifecycle()
     val eventsState by viewModel.eventsState.collectAsStateWithLifecycle()
     val rsvpsState by viewModel.rsvpsState.collectAsStateWithLifecycle()
@@ -166,7 +179,12 @@ fun HomeScreen(
 
     var showLocationDialog by remember { mutableStateOf(false) }
     var showQiblaSheet by remember { mutableStateOf(false) }
+    var showAdhanSheet by remember { mutableStateOf(false) }
     var showAdhkarDawahDialog by remember { mutableStateOf(false) }
+    var showKhutbahSheet by remember { mutableStateOf(false) }
+    var showCalendarSheet by remember { mutableStateOf(false) }
+    var showRamadanSheet by remember { mutableStateOf(false) }
+    var showImamInboxSheet by remember { mutableStateOf(false) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -210,6 +228,7 @@ fun HomeScreen(
                     nextPrayer = nextPrayer,
                     alertsEnabled = prayerAlertsEnabled,
                     onOpenQibla = { showQiblaSheet = true },
+                    onOpenAdhanSettings = { showAdhanSheet = true },
                     onEditLocation = { showLocationDialog = true },
                     onToggleAlerts = {
                         if (prayerAlertsEnabled) {
@@ -236,13 +255,23 @@ fun HomeScreen(
                         if (launched) {
                             Toast.makeText(
                                 context,
-                                "Follow the prompt to pin the Qur'an Verse widget to your home screen.",
+                                trText(
+                                    appLanguage,
+                                    "Follow the prompt to pin the Qur'an Verse widget to your home screen.",
+                                    "Suivez l'invite pour épingler le widget Versets du Coran sur l'écran d'accueil.",
+                                    "اتبع التعليمات لتثبيت أداة آية القرآن على الشاشة الرئيسية."
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                         } else {
                             Toast.makeText(
                                 context,
-                                "Long-press your Home Screen -> Widgets -> Masjid Umar to pin Qur'an verses.",
+                                trText(
+                                    appLanguage,
+                                    "Long-press your Home Screen -> Widgets -> Masjid Umar to pin Qur'an verses.",
+                                    "Appuyez longuement sur l'écran d'accueil -> Widgets -> Masjid Umar pour épingler les versets.",
+                                    "اضغط مطولًا على الشاشة الرئيسية -> الأدوات -> مسجد عمر لتثبيت آيات القرآن."
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -251,12 +280,27 @@ fun HomeScreen(
                 )
             }
 
+            // Community & Worship Hub (Khutbahs, Hijri Calendar + QR, Ramadan & Habits, Imam Q&A)
+            item(key = "community_worship_hub") {
+                CommunityWorshipHub(
+                    onOpenKhutbahs = { showKhutbahSheet = true },
+                    onOpenCalendar = { showCalendarSheet = true },
+                    onOpenRamadan = { showRamadanSheet = true },
+                    onOpenImamInbox = { showImamInboxSheet = true },
+                    modifier = Modifier.padding(horizontal = 16.dp)
+                )
+            }
+
             // Official Admin Announcements Section
             item {
                 SectionHeader(
-                    title = "Official Announcements",
-                    subtitle = if (viewModel.adminAccess) "Admin-only broadcasts & legal notices" else "Verified updates from Masjidul Umar leadership",
-                    actionLabel = if (viewModel.adminAccess) "Post" else null,
+                    title = tr("Official Announcements", "Annonces officielles", "الإعلانات الرسمية"),
+                    subtitle = if (viewModel.adminAccess) {
+                        tr("Admin-only broadcasts & legal notices", "Diffusions réservées aux admins et avis officiels", "بث خاص بالمشرفين وإشعارات رسمية")
+                    } else {
+                        tr("Verified updates from Masjidul Umar leadership", "Mises à jour vérifiées de la direction de Masjidul Umar", "تحديثات موثوقة من إدارة مسجد عمر")
+                    },
+                    actionLabel = if (viewModel.adminAccess) tr("Post", "Publier", "نشر") else null,
                     onActionClick = if (viewModel.adminAccess) {
                         { showAnnouncementDialog = true }
                     } else null,
@@ -275,7 +319,7 @@ fun HomeScreen(
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Campaign,
-                        title = "Unable to load announcements",
+                        title = tr("Unable to load announcements", "Impossible de charger les annonces", "تعذر تحميل الإعلانات"),
                         message = state.message,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -291,7 +335,15 @@ fun HomeScreen(
                                 FilterChip(
                                     selected = showArchivedAnnouncements,
                                     onClick = { showArchivedAnnouncements = !showArchivedAnnouncements },
-                                    label = { Text(if (showArchivedAnnouncements) "Hide archived ($archivedCount)" else "Show archived ($archivedCount)") },
+                                    label = {
+                                        Text(
+                                            if (showArchivedAnnouncements) {
+                                                tr("Hide archived ($archivedCount)", "Masquer les archivées ($archivedCount)", "إخفاء المؤرشف ($archivedCount)")
+                                            } else {
+                                                tr("Show archived ($archivedCount)", "Afficher les archivées ($archivedCount)", "عرض المؤرشف ($archivedCount)")
+                                            }
+                                        )
+                                    },
                                     modifier = Modifier.testTag("toggle_archived_announcements_chip")
                                 )
                             }
@@ -301,8 +353,8 @@ fun HomeScreen(
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Campaign,
-                                title = "No active announcements",
-                                message = "Friday reminders, Ramadan schedules, and urgent notices will appear here.",
+                                title = tr("No active announcements", "Aucune annonce active", "لا توجد إعلانات نشطة"),
+                                message = tr("Friday reminders, Ramadan schedules, and urgent notices will appear here.", "Les rappels du vendredi, horaires du Ramadan et avis urgents apparaîtront ici.", "ستظهر هنا تذكيرات الجمعة وجداول رمضان والإشعارات العاجلة."),
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 action = if (viewModel.adminAccess) {
                                     {
@@ -312,7 +364,7 @@ fun HomeScreen(
                                         ) {
                                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Post Announcement")
+                                            Text(tr("Post Announcement", "Publier une annonce", "نشر إعلان"))
                                         }
                                     }
                                 } else null
@@ -340,9 +392,9 @@ fun HomeScreen(
             // Upcoming Events Section
             item {
                 SectionHeader(
-                    title = "Upcoming Events",
-                    subtitle = "Gatherings, classes & family nights",
-                    actionLabel = if (viewModel.adminAccess) "Add Event" else null,
+                    title = tr("Upcoming Events", "Événements à venir", "الفعاليات القادمة"),
+                    subtitle = tr("Gatherings, classes & family nights", "Rencontres, cours et soirées familiales", "تجمعات ودروس وأمسيات عائلية"),
+                    actionLabel = if (viewModel.adminAccess) tr("Add Event", "Ajouter", "إضافة فعالية") else null,
                     onActionClick = if (viewModel.adminAccess) {
                         { showEventDialog = true }
                     } else null,
@@ -361,7 +413,7 @@ fun HomeScreen(
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Event,
-                        title = "Unable to load events",
+                        title = tr("Unable to load events", "Impossible de charger les événements", "تعذر تحميل الفعاليات"),
                         message = state.message,
                         modifier = Modifier.padding(horizontal = 16.dp)
                     )
@@ -377,7 +429,15 @@ fun HomeScreen(
                                 FilterChip(
                                     selected = showArchivedEvents,
                                     onClick = { showArchivedEvents = !showArchivedEvents },
-                                    label = { Text(if (showArchivedEvents) "Hide archived ($archivedEvents)" else "Show archived ($archivedEvents)") },
+                                    label = {
+                                        Text(
+                                            if (showArchivedEvents) {
+                                                tr("Hide archived ($archivedEvents)", "Masquer les archivés ($archivedEvents)", "إخفاء المؤرشف ($archivedEvents)")
+                                            } else {
+                                                tr("Show archived ($archivedEvents)", "Afficher les archivés ($archivedEvents)", "عرض المؤرشف ($archivedEvents)")
+                                            }
+                                        )
+                                    },
                                     modifier = Modifier.testTag("toggle_archived_events_chip")
                                 )
                             }
@@ -387,8 +447,8 @@ fun HomeScreen(
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Event,
-                                title = "No upcoming events scheduled",
-                                message = "Check back soon for community dinners, youth workshops, and guest lectures.",
+                                title = tr("No upcoming events scheduled", "Aucun événement prévu", "لا توجد فعاليات قادمة مجدولة"),
+                                message = tr("Check back soon for community dinners, youth workshops, and guest lectures.", "Revenez bientôt pour les dîners communautaires, ateliers jeunesse et conférences.", "عد قريبًا للاطلاع على اللقاءات وورش الشباب والمحاضرات."),
                                 modifier = Modifier.padding(horizontal = 16.dp),
                                 action = if (viewModel.adminAccess) {
                                     {
@@ -398,7 +458,7 @@ fun HomeScreen(
                                         ) {
                                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Add Event")
+                                            Text(tr("Add Event", "Ajouter un événement", "إضافة فعالية"))
                                         }
                                     }
                                 } else null
@@ -438,8 +498,8 @@ fun HomeScreen(
             // Sanctuary & Facilities Gallery + Compact Highlights
             item {
                 SectionHeader(
-                    title = "Sanctuary & Facilities",
-                    subtitle = "Prayer halls, classrooms & community amenities",
+                    title = tr("Sanctuary & Facilities", "Sanctuaire & Installations", "المصلى والمرافق"),
+                    subtitle = tr("Prayer halls, classrooms & community amenities", "Salles de prière, classes et espaces communautaires", "قاعات الصلاة والفصول الدراسية والمرافق المجتمعية"),
                     modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
@@ -525,8 +585,12 @@ fun HomeScreen(
 
     deletingAnnouncement?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Announcement?",
-            message = "Permanently remove \"${target.title}\" for all members?",
+            title = tr("Delete Announcement?", "Supprimer l'annonce ?", "حذف الإعلان؟"),
+            message = tr(
+                "Permanently remove \"${target.title}\" for all members?",
+                "Supprimer définitivement « ${target.title} » pour tous les membres ?",
+                "هل تريد إزالة \"${target.title}\" نهائيًا لجميع الأعضاء؟"
+            ),
             onDismiss = { deletingAnnouncement = null },
             onConfirm = {
                 viewModel.deleteAnnouncement(target.id)
@@ -557,8 +621,12 @@ fun HomeScreen(
 
     deletingEvent?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Event?",
-            message = "Permanently remove \"${target.title}\" from the mosque calendar?",
+            title = tr("Delete Event?", "Supprimer l'événement ?", "حذف الفعالية؟"),
+            message = tr(
+                "Permanently remove \"${target.title}\" from the mosque calendar?",
+                "Supprimer définitivement « ${target.title} » du calendrier de la mosquée ?",
+                "هل تريد إزالة \"${target.title}\" نهائيًا من تقويم المسجد؟"
+            ),
             onDismiss = { deletingEvent = null },
             onConfirm = {
                 viewModel.deleteEvent(target.id)
@@ -573,6 +641,42 @@ fun HomeScreen(
             onEditLocation = { showLocationDialog = true },
             onDismiss = { showQiblaSheet = false }
         )
+    }
+
+    if (showAdhanSheet) {
+        @OptIn(ExperimentalMaterial3Api::class)
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        @OptIn(ExperimentalMaterial3Api::class)
+        ModalBottomSheet(
+            onDismissRequest = { showAdhanSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = tr("Adhan Voice & Offline Audio", "Voix de l'Adhan & audio hors ligne", "صوت الأذان والصوت دون إنترنت"),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = tr(
+                        "Choose your preferred Adhan recitation and save it offline so prayers call automatically even without internet.",
+                        "Choisissez votre Adhan préféré et enregistrez-le hors ligne pour que l'appel retentisse même sans internet.",
+                        "اختر صوت الأذان المفضل واحفظه للاستخدام دون إنترنت ليعمل تلقائيًا عند وقت الصلاة."
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                AdhanAudioSettingsPanel()
+            }
+        }
     }
 
     if (showLocationDialog) {
@@ -596,6 +700,38 @@ fun HomeScreen(
             onDismiss = { showAdhkarDawahDialog = false }
         )
     }
+
+    if (showKhutbahSheet) {
+        KhutbahArchiveSheet(
+            viewModel = viewModel,
+            canManage = currentRole.canManagePrograms || viewModel.adminAccess,
+            isAdmin = viewModel.adminAccess,
+            onDismiss = { showKhutbahSheet = false }
+        )
+    }
+
+    if (showCalendarSheet) {
+        IslamicCalendarSheet(
+            viewModel = viewModel,
+            onDismiss = { showCalendarSheet = false }
+        )
+    }
+
+    if (showRamadanSheet) {
+        RamadanHabitSheet(
+            viewModel = viewModel,
+            onDismiss = { showRamadanSheet = false }
+        )
+    }
+
+    if (showImamInboxSheet) {
+        ImamInboxSheet(
+            viewModel = viewModel,
+            canAnswerQueue = currentRole == MemberRole.EDUCATOR || currentRole == MemberRole.ADMIN || viewModel.adminAccess,
+            isAdmin = viewModel.adminAccess,
+            onDismiss = { showImamInboxSheet = false }
+        )
+    }
 }
 
 @Composable
@@ -612,7 +748,7 @@ private fun MosqueHeroBanner(
     ) {
         Image(
             painter = painterResource(id = R.drawable.img_masjid_hero_1797620509262),
-            contentDescription = "Masjidul Umar sanctuary",
+            contentDescription = tr("Masjidul Umar sanctuary", "Sanctuaire Masjidul Umar", "مصلى مسجد عمر"),
             contentScale = ContentScale.Crop,
             modifier = Modifier.matchParentSize()
         )
@@ -648,12 +784,12 @@ private fun MosqueHeroBanner(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 InfoBadge(
-                    label = "Assalamu Alaikum, ${userName.substringBefore(' ')}",
+                    label = stringResource(R.string.home_greeting_format, userName.substringBefore(' ')),
                     containerColor = EmeraldGlassButton,
                     contentColor = Color.White
                 )
                 InfoBadge(
-                    label = role.label,
+                    label = localizedMemberRoleLabel(role),
                     containerColor = if (role.isStaff) ChampagneGold else EmeraldGlassButton,
                     contentColor = if (role.isStaff) ChampagneGoldInk else ChampagneGold
                 )
@@ -692,7 +828,7 @@ private fun MosqueHeroBanner(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            "Ask Gemini",
+                            stringResource(R.string.action_ask_gemini),
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White
                         )
@@ -711,7 +847,7 @@ private fun MosqueHeroBanner(
                 ) {
                     Icon(Icons.Rounded.VolunteerActivism, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Baitul Mal", fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.action_baitul_mal), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -754,7 +890,7 @@ private fun HomeSpiritualAndRoleHub(
                         color = ChampagneGold
                     ) {
                         Text(
-                            text = role.label.uppercase(),
+                            text = localizedMemberRoleLabel(role).uppercase(),
                             style = MaterialTheme.typography.labelSmall,
                             color = ChampagneGoldInk,
                             fontWeight = FontWeight.Bold,
@@ -762,7 +898,7 @@ private fun HomeSpiritualAndRoleHub(
                         )
                     }
                     Text(
-                        text = role.summary,
+                        text = localizedMemberRoleSummary(role),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.weight(1f)
@@ -801,7 +937,7 @@ private fun HomeSpiritualAndRoleHub(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Adhkar & Da'wah",
+                            text = stringResource(R.string.home_adhkar_dawah),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -842,13 +978,17 @@ private fun HomeSpiritualAndRoleHub(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Qur'an Widget",
+                            text = tr("Qur'an Widget", "Widget Coran", "أداة القرآن"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                     }
                     Text(
-                        text = "Pin daily random Qur'an verses to your Home Screen",
+                        text = tr(
+                            "Pin daily random Qur'an verses to your Home Screen",
+                            "Épinglez un verset quotidien du Coran sur l'écran d'accueil",
+                            "ثبّت آيات قرآنية يومية على شاشتك الرئيسية"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -882,18 +1022,22 @@ private fun HeritageAndLeadershipCard(modifier: Modifier = Modifier) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Heritage & Leadership",
+                        text = tr("Heritage & Leadership", "Héritage & Direction", "الإرث والقيادة"),
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Led by ${MosqueInfoData.communityLeaderName}",
+                        text = tr(
+                            "Led by ${MosqueInfoData.communityLeaderName}",
+                            "Dirigé par ${MosqueInfoData.communityLeaderName}",
+                            "بإشراف ${MosqueInfoData.communityLeaderName}"
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.secondary
                     )
                 }
                 InfoBadge(
-                    label = "Yaoundé",
+                    label = tr("Yaoundé", "Yaoundé", "ياوندي"),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -914,7 +1058,11 @@ private fun HeritageAndLeadershipCard(modifier: Modifier = Modifier) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "VISION: ${MosqueInfoData.visionStatement}",
+                        text = tr(
+                            "VISION: ${MosqueInfoData.visionStatement}",
+                            "VISION : ${MosqueInfoData.visionStatement}",
+                            "الرؤية: ${MosqueInfoData.visionStatement}"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -962,7 +1110,12 @@ private fun HeritageAndLeadershipCard(modifier: Modifier = Modifier) {
                     .testTag("toggle_heritage_leadership_button")
             ) {
                 Text(
-                    if (expanded) "Show less" else "Read heritage & team (${MosqueInfoData.leadershipTeam.size})"
+                    if (expanded) tr("Show less", "Voir moins", "عرض أقل")
+                    else tr(
+                        "Read heritage & team (${MosqueInfoData.leadershipTeam.size})",
+                        "Voir l'histoire & l'équipe (${MosqueInfoData.leadershipTeam.size})",
+                        "اقرأ الإرث والفريق (${MosqueInfoData.leadershipTeam.size})"
+                    )
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(
@@ -981,6 +1134,7 @@ private fun PrayerScheduleCard(
     nextPrayer: NextPrayerCountdown?,
     alertsEnabled: Boolean,
     onOpenQibla: () -> Unit,
+    onOpenAdhanSettings: () -> Unit,
     onEditLocation: () -> Unit,
     onToggleAlerts: () -> Unit,
     modifier: Modifier = Modifier
@@ -1046,7 +1200,7 @@ private fun PrayerScheduleCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "NEXT PRAYER",
+                        text = tr("NEXT PRAYER", "PROCHAINE PRIÈRE", "الصلاة القادمة"),
                         style = MaterialTheme.typography.labelLarge.copy(
                             letterSpacing = 1.4.sp,
                             fontWeight = FontWeight.Bold
@@ -1071,7 +1225,7 @@ private fun PrayerScheduleCard(
                         )
                         Icon(
                             imageVector = Icons.Rounded.EditLocationAlt,
-                            contentDescription = "Change prayer city",
+                            contentDescription = tr("Change prayer city", "Changer la ville de prière", "تغيير مدينة الصلاة"),
                             tint = EmeraldMutedText,
                             modifier = Modifier.size(14.dp)
                         )
@@ -1086,7 +1240,7 @@ private fun PrayerScheduleCard(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = nextPrayer?.name ?: dailyFive.firstOrNull()?.name ?: "Fajr",
+                            text = localizedPrayerName(nextPrayer?.name ?: dailyFive.firstOrNull()?.name ?: "Fajr"),
                             fontFamily = DisplayFontFamily,
                             fontWeight = FontWeight.Bold,
                             fontSize = 42.sp,
@@ -1139,7 +1293,7 @@ private fun PrayerScheduleCard(
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = prayer.name,
+                                    text = localizedPrayerName(prayer.name),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (isNext) ChampagneGoldInk else EmeraldMutedText,
                                     fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
@@ -1159,7 +1313,11 @@ private fun PrayerScheduleCard(
 
                 if (jumuah != null) {
                     Text(
-                        text = "Jumu'ah Khutbah & Prayer: ${jumuah.adhanTime} · Hijri: ${prayerData.hijriDate}",
+                        text = tr(
+                            "Jumu'ah Khutbah & Prayer: ${jumuah.adhanTime} · Hijri: ${prayerData.hijriDate}",
+                            "Khutbah & Prière du Jumu'ah : ${jumuah.adhanTime} · Hégire : ${prayerData.hijriDate}",
+                            "خطبة وصلاة الجمعة: ${jumuah.adhanTime} · هجري: ${prayerData.hijriDate}"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldMutedText.copy(alpha = 0.85f)
                     )
@@ -1187,13 +1345,13 @@ private fun PrayerScheduleCard(
                         ) {
                             Icon(
                                 imageVector = if (alertsEnabled) Icons.Rounded.NotificationsActive else Icons.Rounded.NotificationsNone,
-                                contentDescription = if (alertsEnabled) "Adhan reminder active" else "Enable Adhan reminder",
+                                contentDescription = if (alertsEnabled) tr("Adhan reminder active", "Rappel Adhan actif", "تذكير الأذان مفعل") else tr("Enable Adhan reminder", "Activer le rappel Adhan", "تفعيل تذكير الأذان"),
                                 tint = if (alertsEnabled) ChampagneGold else Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (alertsEnabled) "Adhan on" else "Adhan reminder",
+                                text = if (alertsEnabled) tr("Adhan on", "Adhan actif", "الأذان مفعل") else tr("Adhan reminder", "Rappel Adhan", "تذكير الأذان"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White,
                                 maxLines = 1
@@ -1217,18 +1375,50 @@ private fun PrayerScheduleCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Explore,
-                                contentDescription = "Open Qibla compass",
+                                contentDescription = tr("Open Qibla compass", "Ouvrir la boussole Qibla", "فتح بوصلة القبلة"),
                                 tint = Color.White,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Qibla",
+                                text = tr("Qibla", "Qibla", "القبلة"),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White,
                                 maxLines = 1
                             )
                         }
+                    }
+                }
+
+                // Direct access to Adhan Voice Picker & Offline Download
+                Surface(
+                    onClick = onOpenAdhanSettings,
+                    shape = RoundedCornerShape(50),
+                    color = EmeraldGlassButton,
+                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("home_open_adhan_voice_sheet")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = tr("Choose and download Adhan audio", "Choisir et télécharger l'Adhan", "اختر وحمّل صوت الأذان"),
+                            tint = ChampagneGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = tr("Adhan Voice & Offline Download", "Voix de l'Adhan & hors ligne", "صوت الأذان والتحميل دون إنترنت"),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                            maxLines = 1
+                        )
                     }
                 }
             }
@@ -1248,25 +1438,29 @@ private fun EditPrayerLocationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Prayer Times Location", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Prayer Times Location", "Localisation des prières", "موقع أوقات الصلاة"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Times are fetched live from Aladhan API and cached automatically for offline use.",
+                    text = tr(
+                        "Times are fetched live from Aladhan API and cached automatically for offline use.",
+                        "Les horaires sont récupérés en direct via l'API Aladhan et enregistrés hors ligne.",
+                        "يتم جلب المواقيت مباشرة من Aladhan وحفظها تلقائيًا للاستخدام دون إنترنت."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = city,
                     onValueChange = { city = it },
-                    label = { Text("City") },
+                    label = { Text(tr("City", "Ville", "المدينة")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("prayer_city_input")
                 )
                 OutlinedTextField(
                     value = country,
                     onValueChange = { country = it },
-                    label = { Text("Country") },
+                    label = { Text(tr("Country", "Pays", "البلد")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("prayer_country_input")
                 )
@@ -1278,11 +1472,11 @@ private fun EditPrayerLocationDialog(
                 enabled = city.trim().length >= 2 && country.trim().length >= 2,
                 modifier = Modifier.testTag("save_prayer_location_button")
             ) {
-                Text("Update")
+                Text(tr("Update", "Mettre à jour", "تحديث"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
@@ -1323,17 +1517,17 @@ private fun AnnouncementCard(
                     if (announcement.pinned) {
                         Icon(
                             imageVector = Icons.Rounded.PushPin,
-                            contentDescription = "Pinned",
+                            contentDescription = tr("Pinned", "Épinglé", "مثبت"),
                             tint = MaterialTheme.colorScheme.secondary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
                     InfoBadge(
-                        label = AnnouncementCategory.safeValueOf(announcement.category).label
+                        label = localizedAnnouncementCategory(AnnouncementCategory.safeValueOf(announcement.category))
                     )
                     if (isArchived) {
                         InfoBadge(
-                            label = "Archived",
+                            label = tr("Archived", "Archivé", "مؤرشف"),
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1374,7 +1568,7 @@ private fun AnnouncementCard(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "By ${announcement.authorName}",
+                    text = tr("By ${announcement.authorName}", "Par ${announcement.authorName}", "بقلم ${announcement.authorName}"),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary
                 )
@@ -1420,19 +1614,19 @@ private fun EventCard(
                     modifier = Modifier.weight(1f)
                 ) {
                     InfoBadge(
-                        label = EventCategory.safeValueOf(event.category).label,
+                        label = localizedEventCategory(EventCategory.safeValueOf(event.category)),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     if (isArchived) {
                         InfoBadge(
-                            label = "Archived",
+                            label = tr("Archived", "Archivé", "مؤرشف"),
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else if (isClosed) {
                         InfoBadge(
-                            label = "Closed",
+                            label = tr("Closed", "Fermé", "مغلق"),
                             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
@@ -1496,12 +1690,12 @@ private fun EventCard(
                     when {
                         isArchived -> {
                             FilledTonalButton(onClick = {}, enabled = false) {
-                                Text("Archived")
+                                Text(tr("Archived", "Archivé", "مؤرشف"))
                             }
                         }
                         isClosed -> {
                             FilledTonalButton(onClick = {}, enabled = false) {
-                                Text("Closed")
+                                Text(tr("Closed", "Fermé", "مغلق"))
                             }
                         }
                         joined -> {
@@ -1511,7 +1705,7 @@ private fun EventCard(
                             ) {
                                 Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Going")
+                                Text(tr("Going", "Inscrit", "سأحضر"))
                             }
                         }
                         else -> {
@@ -1520,7 +1714,7 @@ private fun EventCard(
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.testTag("rsvp_event_button_${event.id}")
                             ) {
-                                Text("RSVP")
+                                Text(tr("RSVP", "Participer", "تأكيد الحضور"))
                             }
                         }
                     }
@@ -1533,6 +1727,7 @@ private fun EventCard(
 @Composable
 private fun ContactLocationCard(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val plusCode = stringResource(R.string.masjid_plus_code)
     val phone = stringResource(R.string.masjid_phone)
     val email = stringResource(R.string.masjid_email)
@@ -1562,12 +1757,12 @@ private fun ContactLocationCard(modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Visit & Contact",
+                    text = tr("Visit & Contact", "Visite & Contact", "الزيارة والتواصل"),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 InfoBadge(
-                    label = "Open 24/7",
+                    label = tr("Open 24/7", "Ouvert 24h/24", "مفتوح ٢٤/٧"),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -1598,40 +1793,44 @@ private fun ContactLocationCard(modifier: Modifier = Modifier) {
                 ) {
                     Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Directions")
+                    Text(tr("Directions", "Itinéraire", "الاتجاهات"))
                 }
                 FilledTonalButton(
                     onClick = {
                         val tel = phone.replace(" ", "")
                         launchSafe(
                             Intent(Intent.ACTION_DIAL, Uri.parse("tel:$tel")),
-                            "Phone: $phone"
+                            trText(appLanguage, "Phone: $phone", "Téléphone : $phone", "الهاتف: $phone")
                         )
                     },
                     modifier = Modifier.testTag("contact_call_button")
                 ) {
                     Icon(Icons.Rounded.Phone, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Call")
+                    Text(tr("Call", "Appeler", "اتصال"))
                 }
                 OutlinedButton(
                     onClick = {
                         launchSafe(
                             Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$email")),
-                            "Email: $email"
+                            trText(appLanguage, "Email: $email", "E-mail : $email", "البريد: $email")
                         )
                     },
                     modifier = Modifier.testTag("contact_email_button")
                 ) {
                     Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Email")
+                    Text(tr("Email", "E-mail", "البريد"))
                 }
                 OutlinedButton(
                     onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("Plus Code", plusCode))
-                        Toast.makeText(context, "Copied Plus Code: $plusCode", Toast.LENGTH_SHORT).show()
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Plus Code", plusCode))
+                        Toast.makeText(
+                            context,
+                            trText(appLanguage, "Copied Plus Code: $plusCode", "Plus Code copié : $plusCode", "تم نسخ الرمز: $plusCode"),
+                            Toast.LENGTH_SHORT
+                        ).show()
                     },
                     modifier = Modifier.testTag("contact_copy_plus_code_button")
                 ) {
@@ -1643,7 +1842,7 @@ private fun ContactLocationCard(modifier: Modifier = Modifier) {
                     onClick = {
                         launchSafe(
                             Intent(Intent.ACTION_VIEW, Uri.parse(MosqueInfoData.facebookSearchUrl)),
-                            "Masjid Al-Ummah Facebook Page"
+                            trText(appLanguage, "Masjid Al-Ummah Facebook Page", "Page Facebook Masjid Al-Ummah", "صفحة مسجد الأمة على فيسبوك")
                         )
                     },
                     modifier = Modifier.testTag("contact_facebook_button")
@@ -1694,7 +1893,8 @@ private fun CreateAnnouncementDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initial != null) "Edit Announcement" else "Post Announcement",
+                if (initial != null) tr("Edit Announcement", "Modifier l'annonce", "تعديل الإعلان")
+                else tr("Post Announcement", "Publier une annonce", "نشر إعلان"),
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -1703,14 +1903,14 @@ private fun CreateAnnouncementDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Title") },
+                    label = { Text(tr("Title", "Titre", "العنوان")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("announcement_title_input")
                 )
                 OutlinedTextField(
                     value = body,
                     onValueChange = { body = it },
-                    label = { Text("Message") },
+                    label = { Text(tr("Message", "Message", "الرسالة")) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("announcement_body_input")
                 )
@@ -1722,7 +1922,7 @@ private fun CreateAnnouncementDialog(
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat.label) }
+                            label = { Text(localizedAnnouncementCategory(cat)) }
                         )
                     }
                 }
@@ -1731,7 +1931,7 @@ private fun CreateAnnouncementDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("Pin to top", style = MaterialTheme.typography.bodyMedium)
+                    Text(tr("Pin to top", "Épingler en haut", "تثبيت في الأعلى"), style = MaterialTheme.typography.bodyMedium)
                     Switch(checked = pinned, onCheckedChange = { pinned = it })
                 }
             }
@@ -1742,11 +1942,11 @@ private fun CreateAnnouncementDialog(
                 enabled = title.trim().length >= 3 && body.trim().length >= 5,
                 modifier = Modifier.testTag("submit_announcement_button")
             ) {
-                Text(if (initial != null) "Save Changes" else "Publish")
+                Text(if (initial != null) tr("Save Changes", "Enregistrer", "حفظ التغييرات") else tr("Publish", "Publier", "نشر"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
@@ -1768,7 +1968,8 @@ private fun CreateEventDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initial != null) "Edit Mosque Event" else "Create Mosque Event",
+                if (initial != null) tr("Edit Mosque Event", "Modifier l'événement", "تعديل فعالية المسجد")
+                else tr("Create Mosque Event", "Créer un événement", "إنشاء فعالية للمسجد"),
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -1777,14 +1978,14 @@ private fun CreateEventDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Event Title") },
+                    label = { Text(tr("Event Title", "Titre de l'événement", "عنوان الفعالية")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description") },
+                    label = { Text(tr("Description", "Description", "الوصف")) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1792,14 +1993,14 @@ private fun CreateEventDialog(
                     OutlinedTextField(
                         value = dateLabel,
                         onValueChange = { dateLabel = it },
-                        label = { Text("Date") },
+                        label = { Text(tr("Date", "Date", "التاريخ")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = timeLabel,
                         onValueChange = { timeLabel = it },
-                        label = { Text("Time") },
+                        label = { Text(tr("Time", "Heure", "الوقت")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1807,7 +2008,7 @@ private fun CreateEventDialog(
                 OutlinedTextField(
                     value = location,
                     onValueChange = { location = it },
-                    label = { Text("Location") },
+                    label = { Text(tr("Location", "Lieu", "المكان")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -1819,7 +2020,7 @@ private fun CreateEventDialog(
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },
-                            label = { Text(cat.label) }
+                            label = { Text(localizedEventCategory(cat)) }
                         )
                     }
                 }
@@ -1833,11 +2034,179 @@ private fun CreateEventDialog(
                 enabled = title.trim().length >= 3 && description.trim().length >= 5,
                 modifier = Modifier.testTag("submit_event_button")
             ) {
-                Text(if (initial != null) "Save Changes" else "Create")
+                Text(if (initial != null) tr("Save Changes", "Enregistrer", "حفظ التغييرات") else tr("Create", "Créer", "إنشاء"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
+
+@Composable
+internal fun localizedMemberRoleLabel(role: MemberRole): String = when (role) {
+    MemberRole.MEMBER -> tr("Member", "Membre", "عضو")
+    MemberRole.VOLUNTEER -> tr("Volunteer", "Bénévole", "متطوع")
+    MemberRole.EDUCATOR -> tr("Educator", "Enseignant", "معلم")
+    MemberRole.TREASURER -> tr("Treasurer", "Trésorier", "أمين الصندوق")
+    MemberRole.ADMIN -> tr("Admin", "Admin", "مشرف")
+}
+
+@Composable
+internal fun localizedMemberRoleSummary(role: MemberRole): String = when (role) {
+    MemberRole.MEMBER -> tr(role.summary, "Accès communauté, prières, programmes et dons", "وصول كامل للمجتمع والصلاة والبرامج والتبرعات")
+    MemberRole.VOLUNTEER -> tr(role.summary, "Briefings bénévoles et alertes des événements du masjid", "إشعارات المتطوعين وتنبيهات فعاليات المسجد")
+    MemberRole.EDUCATOR -> tr(role.summary, "Gestion des classes Madarassatu et des quiz de l'Académie", "إدارة حلقات المدرسة وأسئلة الأكاديمية")
+    MemberRole.TREASURER -> tr(role.summary, "Vérification des reçus, rapports financiers et Nisab", "مراجعة الإيصالات والتقارير المالية والنصاب")
+    MemberRole.ADMIN -> tr(role.summary, "Gouvernance complète, modération et approbations du masjid", "إدارة كاملة للمسجد والإشراف والموافقات")
+}
+
+@Composable
+private fun localizedPrayerName(name: String): String = when (name.lowercase(Locale.US)) {
+    "fajr" -> tr("Fajr", "Fajr", "الفجر")
+    "dhuhr", "zuhr" -> tr("Dhuhr", "Dhuhr", "الظهر")
+    "asr" -> tr("Asr", "Asr", "العصر")
+    "maghrib" -> tr("Maghrib", "Maghrib", "المغرب")
+    "isha" -> tr("Isha", "Isha", "العشاء")
+    "jumuah", "jumu'ah" -> tr("Jumu'ah", "Jumu'ah", "الجمعة")
+    else -> name
+}
+
+@Composable
+private fun localizedAnnouncementCategory(cat: AnnouncementCategory): String = when (cat) {
+    AnnouncementCategory.PRAYER -> tr(cat.label, "Prière", "صلاة")
+    AnnouncementCategory.COMMUNITY -> tr(cat.label, "Communauté", "مجتمع")
+    AnnouncementCategory.EDUCATION -> tr(cat.label, "Éducation", "تعليم")
+    AnnouncementCategory.EMERGENCY -> tr(cat.label, "Urgent", "عاجل")
+    AnnouncementCategory.GENERAL -> tr(cat.label, "Général", "عام")
+}
+
+@Composable
+private fun localizedEventCategory(cat: EventCategory): String = when (cat) {
+    EventCategory.WORSHIP -> tr(cat.label, "Culte", "عبادة")
+    EventCategory.YOUTH -> tr(cat.label, "Jeunesse", "شباب")
+    EventCategory.FAMILY -> tr(cat.label, "Famille", "عائلي")
+    EventCategory.LEARNING -> tr(cat.label, "Apprentissage", "تعلم")
+    EventCategory.SERVICE -> tr(cat.label, "Service", "خدمة")
+}
+
+@Composable
+private fun CommunityWorshipHub(
+    onOpenKhutbahs: () -> Unit,
+    onOpenCalendar: () -> Unit,
+    onOpenRamadan: () -> Unit,
+    onOpenImamInbox: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = tr("Community & Worship", "Communauté & Culte", "المجتمع والعبادة"),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            WorshipHubTile(
+                icon = Icons.Rounded.Headphones,
+                title = tr("Khutbah Archive", "Archives Khutbah", "أرشيف الخطب"),
+                subtitle = tr("Sermons & offline MP3", "Sermons & hors ligne", "دروس واستماع محلي"),
+                testTag = "hub_khutbah_card",
+                onClick = onOpenKhutbahs,
+                modifier = Modifier.weight(1f)
+            )
+            WorshipHubTile(
+                icon = Icons.Rounded.CalendarMonth,
+                title = tr("Hijri Calendar", "Calendrier Hégire", "التقويم الهجري"),
+                subtitle = tr("Events & QR pass", "Événements & QR", "فعاليات وبطاقة QR"),
+                testTag = "hub_calendar_card",
+                onClick = onOpenCalendar,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            WorshipHubTile(
+                icon = Icons.Rounded.Bedtime,
+                title = tr("Ramadan & Habits", "Ramadan & Habitudes", "رمضان والعبادات"),
+                subtitle = tr("Fasting, Qada & XP", "Jeûne, Qada & XP", "الصيام والقضاء والنقاط"),
+                testTag = "hub_ramadan_card",
+                onClick = onOpenRamadan,
+                modifier = Modifier.weight(1f)
+            )
+            WorshipHubTile(
+                icon = Icons.Rounded.QuestionAnswer,
+                title = tr("Ask the Imam", "Boîte de l'Imam", "اسأل الإمام"),
+                subtitle = tr("Private Q&A & booking", "Questions privées", "فتاوى واستشارات سرية"),
+                testTag = "hub_imam_card",
+                onClick = onOpenImamInbox,
+                modifier = Modifier.weight(1f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorshipHubTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ),
+        modifier = modifier
+            .heightIn(min = 96.dp)
+            .clickable(onClick = onClick)
+            .testTag(testTag)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+

@@ -40,6 +40,10 @@ data class NextPrayerCountdown(
 
 class PrayerTimesService(private val context: Context) {
 
+    private val localDao: MasjidLocalDao? by lazy {
+        runCatching { MasjidLocalDatabase.getDatabase(context.applicationContext).localDao() }.getOrNull()
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
@@ -55,6 +59,7 @@ class PrayerTimesService(private val context: Context) {
         private val KEY_DAWAH_ALERTS = booleanPreferencesKey("dawah_alerts_enabled")
         private val KEY_SAVED_ROLE = stringPreferencesKey("saved_member_role")
         private val KEY_DEVICE_ID = stringPreferencesKey("fcm_device_install_id")
+        private val KEY_APP_LANGUAGE = stringPreferencesKey("app_language_code")
 
         const val DEFAULT_CITY = "Yaounde"
         const val DEFAULT_COUNTRY = "Cameroon"
@@ -114,6 +119,15 @@ class PrayerTimesService(private val context: Context) {
         context.masjidPrefs.edit { it[KEY_SAVED_ROLE] = role.name }
     }
 
+    suspend fun getAppLanguage(): AppLanguage {
+        val code = context.masjidPrefs.data.first()[KEY_APP_LANGUAGE]
+        return AppLanguage.fromCode(code)
+    }
+
+    suspend fun setAppLanguage(language: AppLanguage) {
+        context.masjidPrefs.edit { it[KEY_APP_LANGUAGE] = language.code }
+    }
+
     /**
      * Reads cached prayer schedule from DataStore without waiting on network I/O.
      * Used by PrayerBootReceiver immediately after device restart or timezone change.
@@ -122,6 +136,13 @@ class PrayerTimesService(private val context: Context) {
         val prefs = context.masjidPrefs.data.first()
         val targetCity = prefs[KEY_CITY] ?: DEFAULT_CITY
         val targetCountry = prefs[KEY_COUNTRY] ?: DEFAULT_COUNTRY
+        runCatching {
+            val roomCached = localDao?.getCachedPrayerTimesOnce().orEmpty()
+                .toLivePrayerData(updatedLabel = "Cached offline · Room")
+            if (roomCached != null && roomCached.city.equals(targetCity, ignoreCase = true)) {
+                return@withContext roomCached
+            }
+        }
         val cached = prefs[KEY_CACHED_JSON]
         if (!cached.isNullOrBlank()) {
             runCatching {
@@ -165,9 +186,19 @@ class PrayerTimesService(private val context: Context) {
                 val body = response.body?.string() ?: throw IllegalStateException("Empty body")
                 val parsed = parseAladhanResponse(body, targetCity, targetCountry, isLive = true)
                 context.masjidPrefs.edit { it[KEY_CACHED_JSON] = body }
+                runCatching {
+                    localDao?.replacePrayerTimes(parsed.toCachedEntities())
+                }
                 return@withContext parsed
             }
         } catch (_: Exception) {
+            runCatching {
+                val roomCached = localDao?.getCachedPrayerTimesOnce().orEmpty()
+                    .toLivePrayerData(updatedLabel = "Cached offline · Room")
+                if (roomCached != null && roomCached.city.equals(targetCity, ignoreCase = true)) {
+                    return@withContext roomCached
+                }
+            }
             val cached = context.masjidPrefs.data.first()[KEY_CACHED_JSON]
             if (!cached.isNullOrBlank()) {
                 runCatching {

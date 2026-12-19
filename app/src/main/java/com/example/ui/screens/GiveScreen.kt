@@ -74,19 +74,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.BaitulMalCampaign
 import com.example.data.DonationRecord
 import com.example.data.FinancialReport
 import com.example.data.FundType
+import com.example.data.LocalAppLanguage
 import com.example.data.MemberRole
 import com.example.data.PaymentMethod
 import com.example.data.PaymentSettings
 import com.example.data.UiState
+import com.example.data.tr
+import com.example.data.trText
 import com.example.ui.MasjidViewModel
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FundDonutChart
@@ -151,15 +156,20 @@ fun GiveScreen(viewModel: MasjidViewModel) {
     val colorTertiary = MaterialTheme.colorScheme.tertiary
     val colorSage = MaterialTheme.colorScheme.outline
 
-    val slices = remember(verifiedDonations, colorPrimary, colorSecondary, colorTertiary, colorSage) {
+    val zakatSliceLabel = tr("Zakat", "Zakat", "الزكاة")
+    val sadaqahSliceLabel = tr("Sadaqah & Aid", "Sadaqa & Aide", "صدقة ومساعدة")
+    val generalSliceLabel = tr("General", "Général", "عام")
+    val waqfSliceLabel = tr("Waqf & Edu", "Waqf & Édu", "وقف وتعليم")
+
+    val slices = remember(verifiedDonations, colorPrimary, colorSecondary, colorTertiary, colorSage, zakatSliceLabel, sadaqahSliceLabel, generalSliceLabel, waqfSliceLabel) {
         val grouped = verifiedDonations.groupBy { FundType.safeValueOf(it.fundType) }
         val zakatTotal = (grouped[FundType.ZAKAT_AL_MAL]?.sumOf { it.amountCents } ?: 0L) +
             (grouped[FundType.ZAKAT_AL_FITR]?.sumOf { it.amountCents } ?: 0L)
         listOf(
-            FundSlice("Zakat", zakatTotal, colorPrimary),
-            FundSlice("Sadaqah & Aid", ((grouped[FundType.SADAQAH]?.sumOf { it.amountCents } ?: 0L) + (grouped[FundType.COMMUNITY_CARE]?.sumOf { it.amountCents } ?: 0L)), colorSecondary),
-            FundSlice("General", grouped[FundType.GENERAL]?.sumOf { it.amountCents } ?: 0L, colorTertiary),
-            FundSlice("Waqf & Edu", ((grouped[FundType.WAQF]?.sumOf { it.amountCents } ?: 0L) + (grouped[FundType.EDUCATION]?.sumOf { it.amountCents } ?: 0L)), colorSage)
+            FundSlice(zakatSliceLabel, zakatTotal, colorPrimary),
+            FundSlice(sadaqahSliceLabel, ((grouped[FundType.SADAQAH]?.sumOf { it.amountCents } ?: 0L) + (grouped[FundType.COMMUNITY_CARE]?.sumOf { it.amountCents } ?: 0L)), colorSecondary),
+            FundSlice(generalSliceLabel, grouped[FundType.GENERAL]?.sumOf { it.amountCents } ?: 0L, colorTertiary),
+            FundSlice(waqfSliceLabel, ((grouped[FundType.WAQF]?.sumOf { it.amountCents } ?: 0L) + (grouped[FundType.EDUCATION]?.sumOf { it.amountCents } ?: 0L)), colorSage)
         )
     }
 
@@ -174,12 +184,12 @@ fun GiveScreen(viewModel: MasjidViewModel) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        text = "Baitul Mal & Giving",
+                        text = stringResource(R.string.give_title),
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Pay via Mobile Money or Bank, paste your USSD receipt SMS for review",
+                        text = stringResource(R.string.give_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -207,16 +217,28 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "${currentRole.label} Baitul Mal Access Active",
+                                    text = tr(
+                                        "${currentRole.label} Baitul Mal Access Active",
+                                        "Accès Baitul Mal ${localizedMemberRoleLabel(currentRole)} actif",
+                                        "صلاحية بيت المال (${localizedMemberRoleLabel(currentRole)}) مفعّلة"
+                                    ),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                                 Text(
                                     text = if (pendingFinanceReviews > 0) {
-                                        "$pendingFinanceReviews USSD receipt(s) pending review in Manage · Can edit accounts & publish reports"
+                                        tr(
+                                            "$pendingFinanceReviews USSD receipt(s) pending review in Manage · Can edit accounts & publish reports",
+                                            "$pendingFinanceReviews reçu(s) USSD en attente dans Gérer · Édition des comptes et rapports",
+                                            "$pendingFinanceReviews إيصال USSD بانتظار المراجعة في الإدارة · يمكنك تعديل الحسابات ونشر التقارير"
+                                        )
                                     } else {
-                                        "You can configure payment rails, publish financial reports & verify receipts in Manage"
+                                        tr(
+                                            "You can configure payment rails, publish financial reports & verify receipts in Manage",
+                                            "Configurez les comptes de paiement, publiez les rapports et vérifiez les reçus dans Gérer",
+                                            "يمكنك ضبط حسابات الدفع ونشر التقارير المالية ومراجعة الإيصالات في الإدارة"
+                                        )
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.88f)
@@ -254,7 +276,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             ) {
                                 Column {
                                     Text(
-                                        text = "MY VERIFIED GIVING",
+                                        text = stringResource(R.string.give_my_verified),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = ChampagneGold,
                                         fontWeight = FontWeight.Bold
@@ -267,7 +289,11 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                                     if (pendingDonations.isNotEmpty()) {
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            text = "${pendingDonations.size} pending review (${formatMoneyFromCents(totalPendingCents, currency)})",
+                                            text = tr(
+                                                "${pendingDonations.size} pending review (${formatMoneyFromCents(totalPendingCents, currency)})",
+                                                "${pendingDonations.size} en attente (${formatMoneyFromCents(totalPendingCents, currency)})",
+                                                "${pendingDonations.size} قيد المراجعة (${formatMoneyFromCents(totalPendingCents, currency)})"
+                                            ),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = EmeraldMutedText
                                         )
@@ -284,7 +310,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                         FundDonutChart(
                             slices = slices,
                             totalLabel = formatMoneyFromCents(totalVerifiedCents, currency),
-                            centerSubtitle = "Verified",
+                            centerSubtitle = tr("Verified", "Vérifié", "موثق"),
                             currencyCode = currency
                         )
 
@@ -306,7 +332,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             ) {
                                 Icon(Icons.Rounded.VolunteerActivism, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Give & Verify")
+                                Text(stringResource(R.string.give_and_verify))
                             }
                             FilledTonalButton(
                                 onClick = { showZakatCalculator = !showZakatCalculator },
@@ -316,7 +342,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             ) {
                                 Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Zakat Calc")
+                                Text(stringResource(R.string.give_zakat_calc))
                             }
                         }
                     }
@@ -363,9 +389,13 @@ fun GiveScreen(viewModel: MasjidViewModel) {
             // Admin-Launched Baitul Mal Campaigns
             item {
                 SectionHeader(
-                    title = "Baitul Mal Campaigns",
-                    subtitle = if (viewModel.adminAccess) "Totals update automatically once receipts are verified" else "Active official drives managed by leadership",
-                    actionLabel = if (viewModel.adminAccess) "Launch" else null,
+                    title = stringResource(R.string.give_campaigns_title),
+                    subtitle = if (viewModel.adminAccess) {
+                        tr("Totals update automatically once receipts are verified", "Les totaux se mettent à jour après vérification", "تتحدث الإجماليات تلقائيًا بعد تأكيد الإيصالات")
+                    } else {
+                        tr("Active official drives managed by leadership", "Campagnes officielles gérées par la direction", "حملات رسمية نشطة بإشراف الإدارة")
+                    },
+                    actionLabel = if (viewModel.adminAccess) tr("Launch", "Lancer", "إطلاق") else null,
                     onActionClick = if (viewModel.adminAccess) {
                         { showLaunchCampaignDialog = true }
                     } else null
@@ -377,7 +407,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Campaign,
-                        title = "Campaigns unavailable",
+                        title = tr("Campaigns unavailable", "Campagnes indisponibles", "الحملات غير متاحة"),
                         message = state.message
                     )
                 }
@@ -391,7 +421,12 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                             FilterChip(
                                 selected = showArchivedCampaigns,
                                 onClick = { showArchivedCampaigns = !showArchivedCampaigns },
-                                label = { Text(if (showArchivedCampaigns) "Hide archived ($archivedCount)" else "Show archived ($archivedCount)") },
+                                label = {
+                                    Text(
+                                        if (showArchivedCampaigns) tr("Hide archived ($archivedCount)", "Masquer archivées ($archivedCount)", "إخفاء المؤرشف ($archivedCount)")
+                                        else tr("Show archived ($archivedCount)", "Afficher archivées ($archivedCount)", "عرض المؤرشف ($archivedCount)")
+                                    )
+                                },
                                 modifier = Modifier.testTag("toggle_archived_campaigns_chip")
                             )
                         }
@@ -400,8 +435,12 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Campaign,
-                                title = "No active campaigns yet",
-                                message = "Mosque admins launch official Zakat al-Fitr, Zakat al-Mal, and community relief campaigns here.",
+                                title = tr("No active campaigns yet", "Aucune campagne active", "لا توجد حملات نشطة بعد"),
+                                message = tr(
+                                    "Mosque admins launch official Zakat al-Fitr, Zakat al-Mal, and community relief campaigns here.",
+                                    "Les administrateurs lancent ici les campagnes officielles de Zakat et d'aide.",
+                                    "يطلق مشرفو المسجد هنا حملات زكاة الفطر والمال والإغاثة المجتمعية."
+                                ),
                                 action = if (viewModel.adminAccess) {
                                     {
                                         FilledTonalButton(
@@ -410,7 +449,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                                         ) {
                                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Launch Campaign")
+                                            Text(tr("Launch Campaign", "Lancer une campagne", "إطلاق حملة"))
                                         }
                                     }
                                 } else null
@@ -448,9 +487,9 @@ fun GiveScreen(viewModel: MasjidViewModel) {
             // Transparency & Financial Reports
             item {
                 SectionHeader(
-                    title = "Financial Transparency",
-                    subtitle = "Published income, expenses & Zakat disbursement",
-                    actionLabel = if (canManageFinance) "Publish" else null,
+                    title = stringResource(R.string.give_reports_title),
+                    subtitle = tr("Published income, expenses & Zakat disbursement", "Revenus, dépenses et distribution de la Zakat", "الإيرادات والمصروفات وتوزيع الزكاة المنشورة"),
+                    actionLabel = if (canManageFinance) tr("Publish", "Publier", "نشر") else null,
                     onActionClick = if (canManageFinance) {
                         { showReportDialog = true }
                     } else null
@@ -462,7 +501,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Assessment,
-                        title = "Reports unavailable",
+                        title = tr("Reports unavailable", "Rapports indisponibles", "التقارير غير متاحة"),
                         message = state.message
                     )
                 }
@@ -471,8 +510,12 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.AccountBalance,
-                                title = "No reports published yet",
-                                message = "Monthly income, expense summaries, and Zakat disbursements will appear here for full accountability.",
+                                title = tr("No reports published yet", "Aucun rapport publié", "لا توجد تقارير منشورة بعد"),
+                                message = tr(
+                                    "Monthly income, expense summaries, and Zakat disbursements will appear here for full accountability.",
+                                    "Les bilans mensuels et distributions de Zakat apparaîtront ici en toute transparence.",
+                                    "ستظهر هنا ملخصات الإيرادات والمصروفات وتوزيعات الزكاة بشفافية كاملة."
+                                ),
                                 action = if (canManageFinance) {
                                     {
                                         FilledTonalButton(
@@ -481,7 +524,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                                         ) {
                                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Publish Report")
+                                            Text(tr("Publish Report", "Publier un rapport", "نشر تقرير"))
                                         }
                                     }
                                 } else null
@@ -507,7 +550,14 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (showAllReports) "Show less" else "Show all (${state.data.size} · +${state.data.size - 3} more)")
+                                    Text(
+                                        if (showAllReports) tr("Show less", "Voir moins", "عرض أقل")
+                                        else tr(
+                                            "Show all (${state.data.size} · +${state.data.size - 3} more)",
+                                            "Tout afficher (${state.data.size} · +${state.data.size - 3})",
+                                            "عرض الكل (${state.data.size} · +${state.data.size - 3})"
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -518,8 +568,8 @@ fun GiveScreen(viewModel: MasjidViewModel) {
             // Personal Donation Ledger
             item {
                 SectionHeader(
-                    title = "My Giving History",
-                    subtitle = "Track pending receipt reviews & verified contributions"
+                    title = stringResource(R.string.give_history_title),
+                    subtitle = tr("Track pending receipt reviews & verified contributions", "Suivez vos reçus en attente et dons vérifiés", "تابع الإيصالات قيد المراجعة والمساهمات الموثقة")
                 )
             }
 
@@ -528,7 +578,7 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.ReceiptLong,
-                        title = "Unable to load history",
+                        title = tr("Unable to load history", "Impossible de charger l'historique", "تعذر تحميل السجل"),
                         message = state.message
                     )
                 }
@@ -537,8 +587,12 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.ReceiptLong,
-                                title = "No contributions submitted yet",
-                                message = "Transfer using the mosque accounts above, then paste your USSD/SMS receipt for verification."
+                                title = tr("No contributions submitted yet", "Aucune contribution envoyée", "لم يتم إرسال أي مساهمة بعد"),
+                                message = tr(
+                                    "Transfer using the mosque accounts above, then paste your USSD/SMS receipt for verification.",
+                                    "Effectuez un transfert vers les comptes ci-dessus puis collez votre reçu SMS pour vérification.",
+                                    "قم بالتحويل إلى حسابات المسجد أعلاه ثم الصق رسالة الإيصال للتحقق."
+                                )
                             )
                         }
                     } else {
@@ -561,7 +615,14 @@ fun GiveScreen(viewModel: MasjidViewModel) {
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (showAllMyDonations) "Show less" else "Show all (${state.data.size} · +${state.data.size - 3} more)")
+                                    Text(
+                                        if (showAllMyDonations) tr("Show less", "Voir moins", "عرض أقل")
+                                        else tr(
+                                            "Show all (${state.data.size} · +${state.data.size - 3} more)",
+                                            "Tout afficher (${state.data.size} · +${state.data.size - 3})",
+                                            "عرض الكل (${state.data.size} · +${state.data.size - 3})"
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -630,9 +691,13 @@ fun GiveScreen(viewModel: MasjidViewModel) {
 
     deletingCampaign?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Campaign",
-            message = "Permanently remove \"${target.title}\"? Existing verified donations stay in the ledger.",
-            confirmLabel = "Delete",
+            title = tr("Delete Campaign", "Supprimer la campagne", "حذف الحملة"),
+            message = tr(
+                "Permanently remove \"${target.title}\"? Existing verified donations stay in the ledger.",
+                "Supprimer définitivement « ${target.title} » ? Les dons vérifiés restent conservés.",
+                "هل تريد حذف \"${target.title}\" نهائيًا؟ ستبقى التبرعات الموثقة في السجل."
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingCampaign = null },
             onConfirm = {
                 viewModel.deleteCampaign(target.id)
@@ -661,11 +726,16 @@ private fun PaymentInstructionsCard(
     onStartDonation: () -> Unit
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
 
     val copyText: (String, String) -> Unit = { label, value ->
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-        Toast.makeText(context, "Copied $label: $value", Toast.LENGTH_SHORT).show()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText(label, value))
+        Toast.makeText(
+            context,
+            trText(appLanguage, "Copied $label: $value", "$label copié : $value", "تم نسخ $label: $value"),
+            Toast.LENGTH_SHORT
+        ).show()
     }
 
     val dialUssd: (String) -> Unit = { code ->
@@ -673,7 +743,11 @@ private fun PaymentInstructionsCard(
         try {
             context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$encoded")))
         } catch (_: Exception) {
-            Toast.makeText(context, "Dial $code in your phone app", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                context,
+                trText(appLanguage, "Dial $code in your phone app", "Composez $code dans l'application Téléphone", "اطلب الرمز $code من تطبيق الهاتف"),
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -705,12 +779,16 @@ private fun PaymentInstructionsCard(
                     )
                     Column {
                         Text(
-                            text = "How to Pay (Baitul Mal)",
+                            text = tr("How to Pay (Baitul Mal)", "Comment payer (Baitul Mal)", "طريقة الدفع (بيت المال)"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "1. Transfer  ·  2. Copy SMS receipt  ·  3. Send for review",
+                            text = tr(
+                                "1. Transfer  ·  2. Copy SMS receipt  ·  3. Send for review",
+                                "1. Transférer  ·  2. Copier le SMS  ·  3. Envoyer pour revue",
+                                "١. حوّل  ·  ٢. انسخ رسالة الإيصال  ·  ٣. أرسل للمراجعة"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -723,7 +801,7 @@ private fun PaymentInstructionsCard(
                     ) {
                         Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Edit")
+                        Text(tr("Edit", "Modifier", "تعديل"))
                     }
                 }
             }
@@ -747,8 +825,19 @@ private fun PaymentInstructionsCard(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (isAdmin) "Set up your MTN MoMo, Orange Money, or bank account details so members know where to send funds."
-                            else "Official mosque payment account details are being configured by leadership.",
+                            text = if (isAdmin) {
+                                tr(
+                                    "Set up your MTN MoMo, Orange Money, or bank account details so members know where to send funds.",
+                                    "Configurez vos comptes MTN MoMo, Orange Money ou bancaires pour les membres.",
+                                    "أضف بيانات MTN MoMo أو Orange Money أو الحساب البنكي ليتمكن الأعضاء من التحويل."
+                                )
+                            } else {
+                                tr(
+                                    "Official mosque payment account details are being configured by leadership.",
+                                    "Les comptes officiels de la mosquée sont en cours de configuration.",
+                                    "تقوم إدارة المسجد حاليًا بإعداد حسابات الدفع الرسمية."
+                                )
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -757,7 +846,7 @@ private fun PaymentInstructionsCard(
                                 onClick = onEditAccounts,
                                 modifier = Modifier.testTag("setup_payment_accounts_button")
                             ) {
-                                Text("Configure Accounts")
+                                Text(tr("Configure Accounts", "Configurer les comptes", "إعداد الحسابات"))
                             }
                         }
                     }
@@ -766,7 +855,7 @@ private fun PaymentInstructionsCard(
                 if (settings.mtnMomoNumber.isNotBlank()) {
                     PaymentAccountTile(
                         title = "MTN Mobile Money",
-                        accountName = settings.mtnMomoName.ifBlank { "Baitul Mal Account" },
+                        accountName = settings.mtnMomoName.ifBlank { tr("Baitul Mal Account", "Compte Baitul Mal", "حساب بيت المال") },
                         accountNumber = settings.mtnMomoNumber,
                         ussdCode = settings.mtnUssdCode.ifBlank { "*126#" },
                         onCopy = { copyText("MTN MoMo", settings.mtnMomoNumber) },
@@ -776,7 +865,7 @@ private fun PaymentInstructionsCard(
                 if (settings.orangeMoneyNumber.isNotBlank()) {
                     PaymentAccountTile(
                         title = "Orange Money",
-                        accountName = settings.orangeMoneyName.ifBlank { "Baitul Mal Account" },
+                        accountName = settings.orangeMoneyName.ifBlank { tr("Baitul Mal Account", "Compte Baitul Mal", "حساب بيت المال") },
                         accountNumber = settings.orangeMoneyNumber,
                         ussdCode = settings.orangeUssdCode.ifBlank { "#150#" },
                         onCopy = { copyText("Orange Money", settings.orangeMoneyNumber) },
@@ -785,12 +874,12 @@ private fun PaymentInstructionsCard(
                 }
                 if (settings.bankAccountNumber.isNotBlank()) {
                     PaymentAccountTile(
-                        title = settings.bankName.ifBlank { "Bank Transfer" },
-                        accountName = settings.bankAccountName.ifBlank { "Masjidul Umar Baitul Mal" },
+                        title = settings.bankName.ifBlank { tr("Bank Transfer", "Virement bancaire", "تحويل بنكي") },
+                        accountName = settings.bankAccountName.ifBlank { tr("Masjidul Umar Baitul Mal", "Baitul Mal Masjidul Umar", "بيت مال مسجد عمر") },
                         accountNumber = settings.bankAccountNumber,
                         ussdCode = "",
                         subtitle = settings.bankNotes,
-                        onCopy = { copyText("Account Number", settings.bankAccountNumber) },
+                        onCopy = { copyText(trText(appLanguage, "Account Number", "Numéro de compte", "رقم الحساب"), settings.bankAccountNumber) },
                         onDial = null
                     )
                 }
@@ -800,7 +889,7 @@ private fun PaymentInstructionsCard(
                 ) {
                     Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Already Paid? Paste Receipt Message")
+                    Text(tr("Already Paid? Paste Receipt Message", "Déjà payé ? Coller le SMS de reçu", "هل دفعت بالفعل؟ الصق رسالة الإيصال"))
                 }
             }
         }
@@ -860,7 +949,7 @@ private fun PaymentAccountTile(
                 color = MaterialTheme.colorScheme.primary
             )
             Text(
-                text = "Name: $accountName",
+                text = tr("Name: $accountName", "Nom : $accountName", "الاسم: $accountName"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -875,13 +964,13 @@ private fun PaymentAccountTile(
                 OutlinedButton(onClick = onCopy) {
                     Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Copy Number")
+                    Text(tr("Copy Number", "Copier le numéro", "نسخ الرقم"))
                 }
                 if (onDial != null && ussdCode.isNotBlank()) {
                     FilledTonalButton(onClick = onDial) {
                         Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Dial $ussdCode")
+                        Text(tr("Dial $ussdCode", "Composer $ussdCode", "اتصال $ussdCode"))
                     }
                 }
             }
@@ -926,13 +1015,13 @@ private fun BaitulMalCampaignCard(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     InfoBadge(
-                        label = fund.label,
+                        label = localizedFundType(fund),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     if (campaign.status != "ACTIVE") {
                         InfoBadge(
-                            label = if (isArchived) "Archived" else "Closed",
+                            label = if (isArchived) tr("Archived", "Archivé", "مؤرشف") else tr("Closed", "Fermé", "مغلق"),
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -940,7 +1029,7 @@ private fun BaitulMalCampaignCard(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Due ${campaign.deadlineLabel}",
+                        text = tr("Due ${campaign.deadlineLabel}", "Échéance ${campaign.deadlineLabel}", "الموعد: ${campaign.deadlineLabel}"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -984,13 +1073,21 @@ private fun BaitulMalCampaignCard(
             ) {
                 Column {
                     Text(
-                        text = "${formatMoneyFromCents(campaign.raisedCents, displayCurrency)} verified ($pct%)",
+                        text = tr(
+                            "${formatMoneyFromCents(campaign.raisedCents, displayCurrency)} verified ($pct%)",
+                            "${formatMoneyFromCents(campaign.raisedCents, displayCurrency)} vérifiés ($pct%)",
+                            "${formatMoneyFromCents(campaign.raisedCents, displayCurrency)} موثق ($pct%)"
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Goal ${formatMoneyFromCents(goal, displayCurrency)}",
+                        text = tr(
+                            "Goal ${formatMoneyFromCents(goal, displayCurrency)}",
+                            "Objectif ${formatMoneyFromCents(goal, displayCurrency)}",
+                            "الهدف ${formatMoneyFromCents(goal, displayCurrency)}"
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1003,9 +1100,9 @@ private fun BaitulMalCampaignCard(
                 ) {
                     Text(
                         when (campaign.status) {
-                            "ACTIVE" -> "Contribute"
-                            "ARCHIVED" -> "Archived"
-                            else -> "Closed"
+                            "ACTIVE" -> tr("Contribute", "Contribuer", "مساهمة")
+                            "ARCHIVED" -> tr("Archived", "Archivé", "مؤرشف")
+                            else -> tr("Closed", "Fermé", "مغلق")
                         }
                     )
                 }
@@ -1046,12 +1143,16 @@ private fun ZakatCalculatorCard(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Zakat al-Mal Calculator",
+                text = tr("Zakat al-Mal Calculator", "Calculateur de Zakat al-Mal", "حاسبة زكاة المال"),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
             Text(
-                text = "Nisab reference: ${formatMoney(nisabAmount, currencyCode)} · Rate: 2.5% of eligible net wealth",
+                text = tr(
+                    "Nisab reference: ${formatMoney(nisabAmount, currencyCode)} · Rate: 2.5% of eligible net wealth",
+                    "Nisab de référence : ${formatMoney(nisabAmount, currencyCode)} · Taux : 2,5 % du patrimoine net",
+                    "النصاب المرجعي: ${formatMoney(nisabAmount, currencyCode)} · النسبة: ٢.٥٪ من صافي المال"
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
             )
@@ -1059,7 +1160,7 @@ private fun ZakatCalculatorCard(
                 OutlinedTextField(
                     value = cashText,
                     onValueChange = { cashText = it },
-                    label = { Text("Cash & Bank ($sym)") },
+                    label = { Text(tr("Cash & Bank ($sym)", "Espèces & Banque ($sym)", "نقد وبنك ($sym)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.weight(1f).testTag("zakat_cash_input")
@@ -1067,7 +1168,7 @@ private fun ZakatCalculatorCard(
                 OutlinedTextField(
                     value = goldText,
                     onValueChange = { goldText = it },
-                    label = { Text("Gold / Silver ($sym)") },
+                    label = { Text(tr("Gold / Silver ($sym)", "Or / Argent ($sym)", "ذهب / فضة ($sym)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -1077,7 +1178,7 @@ private fun ZakatCalculatorCard(
                 OutlinedTextField(
                     value = investText,
                     onValueChange = { investText = it },
-                    label = { Text("Investments ($sym)") },
+                    label = { Text(tr("Investments ($sym)", "Investissements ($sym)", "استثمارات ($sym)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -1085,7 +1186,7 @@ private fun ZakatCalculatorCard(
                 OutlinedTextField(
                     value = debtsText,
                     onValueChange = { debtsText = it },
-                    label = { Text("Debts ($sym)") },
+                    label = { Text(tr("Debts ($sym)", "Dettes ($sym)", "ديون ($sym)")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
@@ -1099,12 +1200,13 @@ private fun ZakatCalculatorCard(
             ) {
                 Column {
                     Text(
-                        text = "Net Eligible: ${formatMoney(netZakatable, currencyCode)}",
+                        text = tr("Net Eligible: ${formatMoney(netZakatable, currencyCode)}", "Montant éligible : ${formatMoney(netZakatable, currencyCode)}", "الصافي الخاضع للزكاة: ${formatMoney(netZakatable, currencyCode)}"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSecondaryContainer
                     )
                     Text(
-                        text = if (meetsNisab) "Zakat Due: ${formatMoney(zakatDue, currencyCode)}" else "Below Nisab threshold",
+                        text = if (meetsNisab) tr("Zakat Due: ${formatMoney(zakatDue, currencyCode)}", "Zakat due : ${formatMoney(zakatDue, currencyCode)}", "الزكاة الواجبة: ${formatMoney(zakatDue, currencyCode)}")
+                        else tr("Below Nisab threshold", "Sous le seuil du Nisab", "أقل من حد النصاب"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -1116,7 +1218,7 @@ private fun ZakatCalculatorCard(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.testTag("pledge_zakat_button")
                 ) {
-                    Text("Pay Zakat")
+                    Text(tr("Pay Zakat", "Payer la Zakat", "أداء الزكاة"))
                 }
             }
         }
@@ -1142,7 +1244,8 @@ private fun FinancialReportCard(report: FinancialReport, fallbackCurrency: Strin
             ) {
                 Text(report.periodLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
                 InfoBadge(
-                    label = if (net >= 0) "Net +${formatMoneyFromCents(net, displayCurrency)}" else "Net ${formatMoneyFromCents(net, displayCurrency)}",
+                    label = if (net >= 0) tr("Net +${formatMoneyFromCents(net, displayCurrency)}", "Solde +${formatMoneyFromCents(net, displayCurrency)}", "الصافي +${formatMoneyFromCents(net, displayCurrency)}")
+                    else tr("Net ${formatMoneyFromCents(net, displayCurrency)}", "Solde ${formatMoneyFromCents(net, displayCurrency)}", "الصافي ${formatMoneyFromCents(net, displayCurrency)}"),
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
@@ -1151,9 +1254,9 @@ private fun FinancialReportCard(report: FinancialReport, fallbackCurrency: Strin
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                MetricCol("Income", formatMoneyFromCents(report.incomeCents, displayCurrency))
-                MetricCol("Expenses", formatMoneyFromCents(report.expenseCents, displayCurrency))
-                MetricCol("Zakat Disbursed", formatMoneyFromCents(report.zakatDistributedCents, displayCurrency))
+                MetricCol(tr("Income", "Revenus", "الإيرادات"), formatMoneyFromCents(report.incomeCents, displayCurrency))
+                MetricCol(tr("Expenses", "Dépenses", "المصروفات"), formatMoneyFromCents(report.expenseCents, displayCurrency))
+                MetricCol(tr("Zakat Disbursed", "Zakat versée", "الزكاة الموزعة"), formatMoneyFromCents(report.zakatDistributedCents, displayCurrency))
             }
             Text(report.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1174,10 +1277,10 @@ private fun DonationRowCard(donation: DonationRecord) {
     val method = PaymentMethod.safeValueOf(donation.paymentMethod)
     val displayCurrency = donation.currency.ifBlank { "USD" }
     val statusLabel = when (donation.status) {
-        "VERIFIED" -> "Verified"
-        "PENDING_REVIEW" -> "Pending Review"
-        "REJECTED" -> "Declined"
-        else -> "Recorded"
+        "VERIFIED" -> tr("Verified", "Vérifié", "موثق")
+        "PENDING_REVIEW" -> tr("Pending Review", "En attente", "قيد المراجعة")
+        "REJECTED" -> tr("Declined", "Refusé", "مرفوض")
+        else -> tr("Recorded", "Enregistré", "مسجل")
     }
     val statusBg = when (donation.status) {
         "VERIFIED", "RECORDED" -> MaterialTheme.colorScheme.primaryContainer
@@ -1218,9 +1321,9 @@ private fun DonationRowCard(donation: DonationRecord) {
                     )
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(fund.label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text(localizedFundType(fund), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     Text(
-                        text = "${method.shortLabel} · ${donation.dateLabel}",
+                        text = "${localizedPaymentMethodShort(method)} · ${donation.dateLabel}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1237,7 +1340,7 @@ private fun DonationRowCard(donation: DonationRecord) {
             }
             if (donation.transactionRef.isNotBlank()) {
                 Text(
-                    text = "Ref: ${donation.transactionRef}",
+                    text = tr("Ref: ${donation.transactionRef}", "Réf : ${donation.transactionRef}", "المرجع: ${donation.transactionRef}"),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1250,7 +1353,7 @@ private fun DonationRowCard(donation: DonationRecord) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Admin: ${donation.reviewNote}",
+                        text = tr("Admin: ${donation.reviewNote}", "Admin : ${donation.reviewNote}", "الإدارة: ${donation.reviewNote}"),
                         style = MaterialTheme.typography.bodySmall,
                         color = statusFg,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
@@ -1272,6 +1375,7 @@ private fun SubmitDonationReceiptDialog(
     onSubmit: (String, FundType, Double, PaymentMethod, String, String, String) -> Unit
 ) {
     val context = LocalContext.current
+    val appLanguage = LocalAppLanguage.current
     val currency = settings.currencyCode.ifBlank { "XAF" }
     val sym = currencyDisplaySymbol(currency)
 
@@ -1308,7 +1412,8 @@ private fun SubmitDonationReceiptDialog(
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = if (step == 1) "Step 1: Send Payment" else "Step 2: Paste Receipt SMS",
+                    text = if (step == 1) tr("Step 1: Send Payment", "Étape 1 : Envoyer le paiement", "الخطوة ١: إرسال الدفعة")
+                    else tr("Step 2: Paste Receipt SMS", "Étape 2 : Coller le SMS de reçu", "الخطوة ٢: لصق رسالة الإيصال"),
                     style = MaterialTheme.typography.headlineSmall
                 )
                 LinearProgressIndicator(
@@ -1324,7 +1429,7 @@ private fun SubmitDonationReceiptDialog(
             ) {
                 if (!campaignTitle.isNullOrBlank()) {
                     InfoBadge(
-                        label = "Campaign: $campaignTitle",
+                        label = tr("Campaign: $campaignTitle", "Campagne : $campaignTitle", "الحملة: $campaignTitle"),
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                     )
@@ -1334,28 +1439,28 @@ private fun SubmitDonationReceiptDialog(
                     OutlinedTextField(
                         value = donorName,
                         onValueChange = { donorName = it },
-                        label = { Text("Donor Name") },
+                        label = { Text(tr("Donor Name", "Nom du donateur", "اسم المتبرع")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = amountText,
                         onValueChange = { amountText = it },
-                        label = { Text("Amount ($sym)") },
+                        label = { Text(tr("Amount ($sym)", "Montant ($sym)", "المبلغ ($sym)")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("donation_amount_input")
                     )
-                    Text("Fund Type", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Fund Type", "Type de fonds", "نوع التبرع"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         FundType.entries.forEach { fund ->
-                            FilterChip(selected = fundType == fund, onClick = { fundType = fund }, label = { Text(fund.label) })
+                            FilterChip(selected = fundType == fund, onClick = { fundType = fund }, label = { Text(localizedFundType(fund)) })
                         }
                     }
-                    Text("Payment Method", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Payment Method", "Mode de paiement", "طريقة الدفع"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier.horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1369,7 +1474,7 @@ private fun SubmitDonationReceiptDialog(
                             FilterChip(
                                 selected = paymentMethod == method,
                                 onClick = { paymentMethod = method },
-                                label = { Text(method.shortLabel) }
+                                label = { Text(localizedPaymentMethodShort(method)) }
                             )
                         }
                     }
@@ -1385,7 +1490,7 @@ private fun SubmitDonationReceiptDialog(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = paymentMethod.label,
+                                text = localizedPaymentMethodLabel(paymentMethod),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1399,38 +1504,54 @@ private fun SubmitDonationReceiptDialog(
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 if (accountName.isNotBlank()) {
-                                    Text("Account Name: $accountName", style = MaterialTheme.typography.bodySmall)
+                                    Text(tr("Account Name: $accountName", "Titulaire : $accountName", "اسم الحساب: $accountName"), style = MaterialTheme.typography.bodySmall)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(onClick = {
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText(paymentMethod.shortLabel, accountNumber))
-                                        Toast.makeText(context, "Copied: $accountNumber", Toast.LENGTH_SHORT).show()
+                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        clipboard?.setPrimaryClip(ClipData.newPlainText(paymentMethod.shortLabel, accountNumber))
+                                        Toast.makeText(
+                                            context,
+                                            trText(appLanguage, "Copied: $accountNumber", "Copié : $accountNumber", "تم النسخ: $accountNumber"),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }) {
                                         Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Copy")
+                                        Text(tr("Copy", "Copier", "نسخ"))
                                     }
                                     if (ussdCode.isNotBlank()) {
                                         FilledTonalButton(onClick = {
                                             try {
                                                 context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(ussdCode)}")))
                                             } catch (_: Exception) {
-                                                Toast.makeText(context, "Dial $ussdCode", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(
+                                                    context,
+                                                    trText(appLanguage, "Dial $ussdCode", "Composer $ussdCode", "اطلب $ussdCode"),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
                                             }
                                         }) {
                                             Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("Dial $ussdCode")
+                                            Text(tr("Dial $ussdCode", "Composer $ussdCode", "اتصال $ussdCode"))
                                         }
                                     }
                                 }
                             } else {
                                 Text(
                                     text = if (paymentMethod == PaymentMethod.CASH) {
-                                        "Hand your cash contribution to the Baitul Mal desk and paste/type your receipt note on the next step."
+                                        tr(
+                                            "Hand your cash contribution to the Baitul Mal desk and paste/type your receipt note on the next step.",
+                                            "Remettez votre don en espèces au bureau Baitul Mal puis notez le reçu à l'étape suivante.",
+                                            "سلّم تبرعك النقدي لمكتب بيت المال ثم اكتب ملاحظة الإيصال في الخطوة التالية."
+                                        )
                                     } else {
-                                        "Account number not yet configured by Admin. You can still submit a transfer receipt note on the next step."
+                                        tr(
+                                            "Account number not yet configured by Admin. You can still submit a transfer receipt note on the next step.",
+                                            "Numéro de compte non encore configuré. Vous pouvez tout de même envoyer une note de reçu.",
+                                            "لم يتم ضبط رقم الحساب بعد. لا يزال بإمكانك إرسال ملاحظة الإيصال في الخطوة التالية."
+                                        )
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1440,30 +1561,42 @@ private fun SubmitDonationReceiptDialog(
                     }
                 } else {
                     Text(
-                        text = "Copy the confirmation SMS you received after dialing ${ussdCode.ifBlank { "your transfer" }}, then paste it below for Admin verification.",
+                        text = tr(
+                            "Copy the confirmation SMS you received after dialing ${ussdCode.ifBlank { "your transfer" }}, then paste it below for Admin verification.",
+                            "Copiez le SMS de confirmation reçu après ${ussdCode.ifBlank { "votre transfert" }}, puis collez-le ci-dessous.",
+                            "انسخ رسالة التأكيد التي وصلتك بعد ${ussdCode.ifBlank { "التحويل" }} ثم الصقها أدناه للتحقق."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     FilledTonalButton(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            val clipText = clipboard.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clipText = clipboard?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty().trim()
                             if (clipText.isNotEmpty()) {
                                 receiptMessage = clipText.take(1000)
                                 val extracted = extractTransactionRef(clipText)
                                 if (extracted.isNotBlank() && transactionRef.isBlank()) {
                                     transactionRef = extracted
                                 }
-                                Toast.makeText(context, "Receipt message pasted!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    trText(appLanguage, "Receipt message pasted!", "Reçu collé !", "تم لصق رسالة الإيصال!"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             } else {
-                                Toast.makeText(context, "Clipboard is empty — copy your SMS first.", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(
+                                    context,
+                                    trText(appLanguage, "Clipboard is empty — copy your SMS first.", "Presse-papiers vide — copiez d'abord votre SMS.", "الحافظة فارغة — انسخ الرسالة أولًا."),
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("paste_clipboard_receipt_button")
                     ) {
                         Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Paste Receipt from Clipboard")
+                        Text(tr("Paste Receipt from Clipboard", "Coller le reçu depuis le presse-papiers", "لصق الإيصال من الحافظة"))
                     }
                     OutlinedTextField(
                         value = receiptMessage,
@@ -1474,8 +1607,8 @@ private fun SubmitDonationReceiptDialog(
                                 if (extracted.isNotBlank()) transactionRef = extracted
                             }
                         },
-                        label = { Text("USSD / SMS Receipt Message *") },
-                        placeholder = { Text("e.g. You have transferred 25,000 FCFA to... Financial Transaction Id: 123456789") },
+                        label = { Text(tr("USSD / SMS Receipt Message *", "Message SMS / USSD de reçu *", "رسالة إيصال USSD / SMS *")) },
+                        placeholder = { Text(tr("e.g. You have transferred 25,000 FCFA to... Financial Transaction Id: 123456789", "ex. Transfert de 25 000 FCFA... ID transaction : 123456789", "مثال: تم تحويل 25,000 فرنك... رقم العملية: 123456789")) },
                         minLines = 3,
                         maxLines = 6,
                         modifier = Modifier.fillMaxWidth().testTag("donation_receipt_input")
@@ -1483,14 +1616,14 @@ private fun SubmitDonationReceiptDialog(
                     OutlinedTextField(
                         value = transactionRef,
                         onValueChange = { transactionRef = it.take(120) },
-                        label = { Text("Transaction Ref / ID (auto-detected)") },
+                        label = { Text(tr("Transaction Ref / ID (auto-detected)", "Réf / ID transaction (auto)", "رقم المرجع (تلقائي)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("donation_tx_ref_input")
                     )
                     OutlinedTextField(
                         value = note,
                         onValueChange = { note = it.take(300) },
-                        label = { Text("Intention / Note (optional)") },
+                        label = { Text(tr("Intention / Note (optional)", "Intention / Note (optionnel)", "النية / ملاحظة (اختياري)")) },
                         minLines = 1,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1504,7 +1637,7 @@ private fun SubmitDonationReceiptDialog(
                     enabled = donorName.trim().length >= 2 && amount >= 1.0,
                     modifier = Modifier.testTag("donation_next_step_button")
                 ) {
-                    Text("I've Paid · Next")
+                    Text(tr("I've Paid · Next", "J'ai payé · Suivant", "لقد دفعت · التالي"))
                 }
             } else {
                 Button(
@@ -1514,15 +1647,15 @@ private fun SubmitDonationReceiptDialog(
                     enabled = receiptMessage.trim().length >= 6,
                     modifier = Modifier.testTag("submit_donation_button")
                 ) {
-                    Text("Send for Review")
+                    Text(tr("Send for Review", "Envoyer pour revue", "إرسال للمراجعة"))
                 }
             }
         },
         dismissButton = {
             if (step == 2) {
-                TextButton(onClick = { step = 1 }) { Text("Back") }
+                TextButton(onClick = { step = 1 }) { Text(tr("Back", "Retour", "رجوع")) }
             } else {
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
             }
         }
     )
@@ -1563,7 +1696,8 @@ private fun LaunchCampaignDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initial != null) "Edit Baitul Mal Campaign" else "Launch Baitul Mal Campaign",
+                if (initial != null) tr("Edit Baitul Mal Campaign", "Modifier la campagne", "تعديل حملة بيت المال")
+                else tr("Launch Baitul Mal Campaign", "Lancer une campagne", "إطلاق حملة بيت المال"),
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -1572,14 +1706,14 @@ private fun LaunchCampaignDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = { Text("Campaign Title") },
+                    label = { Text(tr("Campaign Title", "Titre de la campagne", "عنوان الحملة")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("campaign_title_input")
                 )
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Purpose & Distribution Plan") },
+                    label = { Text(tr("Purpose & Distribution Plan", "Objectif et plan de distribution", "الغرض وخطة التوزيع")) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth().testTag("campaign_desc_input")
                 )
@@ -1587,7 +1721,7 @@ private fun LaunchCampaignDialog(
                     OutlinedTextField(
                         value = goalText,
                         onValueChange = { goalText = it },
-                        label = { Text("Goal ($sym)") },
+                        label = { Text(tr("Goal ($sym)", "Objectif ($sym)", "الهدف ($sym)")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.weight(1f)
@@ -1595,7 +1729,7 @@ private fun LaunchCampaignDialog(
                     OutlinedTextField(
                         value = deadline,
                         onValueChange = { deadline = it },
-                        label = { Text("Deadline") },
+                        label = { Text(tr("Deadline", "Échéance", "الموعد النهائي")) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -1606,7 +1740,7 @@ private fun LaunchCampaignDialog(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         campaignFunds.forEach { fund ->
-                            FilterChip(selected = fundType == fund, onClick = { fundType = fund }, label = { Text(fund.label) })
+                            FilterChip(selected = fundType == fund, onClick = { fundType = fund }, label = { Text(localizedFundType(fund)) })
                         }
                     }
                 }
@@ -1618,9 +1752,9 @@ private fun LaunchCampaignDialog(
                 onClick = { onSubmit(title, description, fundType, goal, deadline) },
                 enabled = title.trim().length >= 3 && description.trim().length >= 5 && goal >= 1.0,
                 modifier = Modifier.testTag("submit_campaign_button")
-            ) { Text(if (initial != null) "Save Changes" else "Launch") }
+            ) { Text(if (initial != null) tr("Save Changes", "Enregistrer", "حفظ التغييرات") else tr("Launch", "Lancer", "إطلاق")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }
 
@@ -1639,14 +1773,14 @@ private fun PublishReportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Publish Financial Report", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Publish Financial Report", "Publier un rapport financier", "نشر تقرير مالي"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = period, onValueChange = { period = it }, label = { Text("Reporting Period") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = income, onValueChange = { income = it }, label = { Text("Total Income ($sym)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = expense, onValueChange = { expense = it }, label = { Text("Total Expenses ($sym)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = zakat, onValueChange = { zakat = it }, label = { Text("Zakat Disbursed ($sym)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text("Summary & Notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = period, onValueChange = { period = it }, label = { Text(tr("Reporting Period", "Période", "الفترة المالية")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = income, onValueChange = { income = it }, label = { Text(tr("Total Income ($sym)", "Revenus totaux ($sym)", "إجمالي الإيرادات ($sym)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = expense, onValueChange = { expense = it }, label = { Text(tr("Total Expenses ($sym)", "Dépenses totales ($sym)", "إجمالي المصروفات ($sym)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = zakat, onValueChange = { zakat = it }, label = { Text(tr("Zakat Disbursed ($sym)", "Zakat versée ($sym)", "الزكاة الموزعة ($sym)")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = summary, onValueChange = { summary = it }, label = { Text(tr("Summary & Notes", "Résumé et notes", "الملخص والملاحظات")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -1662,8 +1796,37 @@ private fun PublishReportDialog(
                 },
                 enabled = period.trim().length >= 3 && summary.trim().length >= 5,
                 modifier = Modifier.testTag("submit_report_button")
-            ) { Text("Publish") }
+            ) { Text(tr("Publish", "Publier", "نشر")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
+}
+
+@Composable
+internal fun localizedFundType(fund: FundType): String = when (fund) {
+    FundType.ZAKAT_AL_MAL -> tr(fund.label, "Zakat al-Mal", "زكاة المال")
+    FundType.ZAKAT_AL_FITR -> tr(fund.label, "Zakat al-Fitr", "زكاة الفطر")
+    FundType.SADAQAH -> tr(fund.label, "Sadaqa", "صدقة")
+    FundType.GENERAL -> tr(fund.label, "Fonds général", "الصندوق العام")
+    FundType.WAQF -> tr(fund.label, "Dotation Waqf", "وقف")
+    FundType.EDUCATION -> tr(fund.label, "Madarassatu", "التعليم")
+    FundType.COMMUNITY_CARE -> tr(fund.label, "Soutien communautaire", "رعاية المجتمع")
+}
+
+@Composable
+internal fun localizedPaymentMethodShort(method: PaymentMethod): String = when (method) {
+    PaymentMethod.MTN_MOMO -> tr(method.shortLabel, "MTN MoMo", "MTN MoMo")
+    PaymentMethod.ORANGE_MONEY -> tr(method.shortLabel, "Orange Money", "Orange Money")
+    PaymentMethod.BANK_TRANSFER -> tr(method.shortLabel, "Virement", "تحويل بنكي")
+    PaymentMethod.CASH -> tr(method.shortLabel, "Espèces", "نقدًا")
+    PaymentMethod.OTHER -> tr(method.shortLabel, "Autre", "أخرى")
+}
+
+@Composable
+private fun localizedPaymentMethodLabel(method: PaymentMethod): String = when (method) {
+    PaymentMethod.MTN_MOMO -> tr(method.label, "MTN Mobile Money", "MTN Mobile Money")
+    PaymentMethod.ORANGE_MONEY -> tr(method.label, "Orange Money", "Orange Money")
+    PaymentMethod.BANK_TRANSFER -> tr(method.label, "Virement bancaire", "تحويل بنكي")
+    PaymentMethod.CASH -> tr(method.label, "Espèces à la mosquée", "نقدًا في المسجد")
+    PaymentMethod.OTHER -> tr(method.label, "Autre méthode", "طريقة أخرى")
 }

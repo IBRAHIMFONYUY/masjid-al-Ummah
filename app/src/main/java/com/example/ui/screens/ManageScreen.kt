@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.HowToReg
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
@@ -81,15 +82,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
 import com.example.data.AdminAccessRequest
+import com.example.data.AppLanguage
 import com.example.data.AttendanceCategory
 import com.example.data.AttendanceRecord
 import com.example.data.DonationRecord
 import com.example.data.FundType
 import com.example.data.InternalNotice
+import com.example.data.LocalAppLanguage
 import com.example.data.MemberPrivateInfo
 import com.example.data.MemberProfile
 import com.example.data.MemberRole
@@ -103,6 +108,8 @@ import com.example.data.PostReportReason
 import com.example.data.ServiceRequest
 import com.example.data.ServiceRequestCategory
 import com.example.data.UiState
+import com.example.data.tr
+import com.example.data.trText
 import com.example.ui.MasjidViewModel
 import com.example.ui.components.ConfirmDeleteDialog
 import com.example.ui.components.EmptyStateCard
@@ -125,10 +132,13 @@ import com.example.widget.QuranVerseWidgetHelper
 @Composable
 fun ManageScreen(
     viewModel: MasjidViewModel,
+    currentLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onSignOut: () -> Unit,
     onOpenGemini: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val language = LocalAppLanguage.current
     val profileState by viewModel.memberProfileState.collectAsStateWithLifecycle()
     val privateState by viewModel.memberPrivateInfoState.collectAsStateWithLifecycle()
     val attendanceState by viewModel.attendanceState.collectAsStateWithLifecycle()
@@ -215,20 +225,24 @@ fun ManageScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = when (currentRole) {
-                            MemberRole.ADMIN -> "Admin & Management"
-                            MemberRole.TREASURER -> "Treasury & Member Hub"
-                            MemberRole.EDUCATOR -> "Educator & Member Hub"
-                            MemberRole.VOLUNTEER -> "Volunteer & Member Hub"
-                            MemberRole.MEMBER -> "Member Hub"
+                            MemberRole.ADMIN -> stringResource(R.string.manage_title_admin)
+                            MemberRole.TREASURER -> stringResource(R.string.manage_title_treasurer)
+                            MemberRole.EDUCATOR -> stringResource(R.string.manage_title_educator)
+                            MemberRole.VOLUNTEER -> stringResource(R.string.manage_title_volunteer)
+                            MemberRole.MEMBER -> stringResource(R.string.manage_title_member)
                         },
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = if (currentRole == MemberRole.ADMIN) {
-                            "Official governance, announcements & legal notices · ${MosqueInfoData.communityLeaderName}"
+                            tr(
+                                en = "Official governance, announcements & legal notices · ${MosqueInfoData.communityLeaderName}",
+                                fr = "Gouvernance officielle, annonces et avis légaux · ${MosqueInfoData.communityLeaderName}",
+                                ar = "الحوكمة الرسمية والإعلانات والإشعارات القانونية · ${MosqueInfoData.communityLeaderName}"
+                            )
                         } else {
-                            currentRole.summary
+                            localizedMemberRoleSummary(currentRole)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -285,13 +299,13 @@ fun ManageScreen(
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 InfoBadge(
-                                    label = role.label,
+                                    label = localizedMemberRoleLabel(role),
                                     containerColor = ChampagneGold,
                                     contentColor = ChampagneGoldInk
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = role.summary,
+                                    text = localizedMemberRoleSummary(role),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = EmeraldMutedText
                                 )
@@ -302,7 +316,7 @@ fun ManageScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                    contentDescription = "Sign out",
+                                    contentDescription = tr("Sign out", "Se déconnecter", "تسجيل الخروج"),
                                     tint = ChampagneGold
                                 )
                             }
@@ -317,7 +331,15 @@ fun ManageScreen(
                         ) {
                             Column {
                                 Text(
-                                    text = if (profile == null) "Complete your registration" else "Household of ${profile.householdSize}",
+                                    text = if (profile == null) {
+                                        tr("Complete your registration", "Complétez votre inscription", "أكمل تسجيلك")
+                                    } else {
+                                        tr(
+                                            en = "Household of ${profile.householdSize}",
+                                            fr = "Foyer de ${profile.householdSize}",
+                                            ar = "أسرة مكونة من ${profile.householdSize}"
+                                        )
+                                    },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = Color.White
                                 )
@@ -327,7 +349,11 @@ fun ManageScreen(
                                 ) {
                                     Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(13.dp), tint = ChampagneGold)
                                     Text(
-                                        text = if (privateInfo?.phone.isNullOrBlank()) "Private contact details protected" else "Contact verified · Private",
+                                        text = if (privateInfo?.phone.isNullOrBlank()) {
+                                            tr("Private contact details protected", "Coordonnées privées protégées", "بيانات الاتصال الخاصة محمية")
+                                        } else {
+                                            tr("Contact verified · Private", "Contact vérifié · Privé", "تم التحقق من الاتصال · خاص")
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = EmeraldMutedText
                                     )
@@ -343,7 +369,10 @@ fun ManageScreen(
                             ) {
                                 Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (profile == null) "Register" else "Edit")
+                                Text(
+                                    if (profile == null) tr("Register", "S'inscrire", "تسجيل")
+                                    else tr("Edit", "Modifier", "تعديل")
+                                )
                             }
                         }
                     }
@@ -370,7 +399,11 @@ fun ManageScreen(
                             ) {
                                 Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = "Admin Account: ${myAdminRequest.status}",
+                                    text = tr(
+                                        en = "Admin Account: ${localizedAdminStatus(myAdminRequest.status)}",
+                                        fr = "Compte Admin : ${localizedAdminStatus(myAdminRequest.status)}",
+                                        ar = "حساب المسؤول: ${localizedAdminStatus(myAdminRequest.status)}"
+                                    ),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
@@ -379,9 +412,17 @@ fun ManageScreen(
                             Text(
                                 text = myAdminRequest.adminMessage.ifBlank {
                                     if (myAdminRequest.status == "PENDING") {
-                                        "Your ${myAdminRequest.requestedTitle} application is awaiting leadership approval in the database."
+                                        tr(
+                                            en = "Your ${myAdminRequest.requestedTitle} application is awaiting leadership approval in the database.",
+                                            fr = "Votre demande ${myAdminRequest.requestedTitle} attend l'approbation de la direction.",
+                                            ar = "طلبك (${myAdminRequest.requestedTitle}) بانتظار موافقة إدارة المسجد في قاعدة البيانات."
+                                        )
                                     } else {
-                                        "Contact mosque leadership for more details."
+                                        tr(
+                                            en = "Contact mosque leadership for more details.",
+                                            fr = "Contactez la direction de la mosquée pour plus de détails.",
+                                            ar = "تواصل مع إدارة المسجد لمزيد من التفاصيل."
+                                        )
                                     }
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -390,6 +431,14 @@ fun ManageScreen(
                         }
                     }
                 }
+            }
+
+            // App Language Switcher Card (English / Français / العربية)
+            item {
+                LanguageSelectorCard(
+                    currentLanguage = currentLanguage,
+                    onSelectLanguage = onSelectLanguage
+                )
             }
 
             // Realtime Device Notifications Card
@@ -420,7 +469,12 @@ fun ManageScreen(
                         if (!QuranVerseWidgetHelper.requestPinWidget(context)) {
                             Toast.makeText(
                                 context,
-                                "Long-press your home screen and select Widgets -> Masjid Umar to pin Qur'an verses.",
+                                trText(
+                                    language = language,
+                                    en = "Long-press your home screen and select Widgets -> Masjid Umar to pin Qur'an verses.",
+                                    fr = "Appuyez longuement sur l'écran d'accueil puis sélectionnez Widgets -> Masjid Umar pour épingler les versets du Coran.",
+                                    ar = "اضغط مطولًا على الشاشة الرئيسية واختر الأدوات المصغّرة -> مسجد عمر لتثبيت آيات القرآن."
+                                ),
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -457,12 +511,16 @@ fun ManageScreen(
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Gemini Islamic Assistant",
+                                text = tr("Gemini Islamic Assistant", "Assistant islamique Gemini", "المساعد الإسلامي الذكي"),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             Text(
-                                text = "Draft announcements, check Zakat guidance, or prepare ceremony checklists.",
+                                text = tr(
+                                    en = "Draft announcements, check Zakat guidance, or prepare ceremony checklists.",
+                                    fr = "Rédigez des annonces, vérifiez la Zakat ou préparez les listes de cérémonies.",
+                                    ar = "صياغة الإعلانات، أو مراجعة أحكام الزكاة، أو إعداد قوائم المناسبات."
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                             )
@@ -471,7 +529,7 @@ fun ManageScreen(
                             onClick = onOpenGemini,
                             modifier = Modifier.testTag("manage_open_gemini_button")
                         ) {
-                            Text("Ask")
+                            Text(tr("Ask", "Demander", "اسأل"))
                         }
                     }
                 }
@@ -480,9 +538,13 @@ fun ManageScreen(
             // Attendance & Activity Check-In
             item {
                 SectionHeader(
-                    title = "Attendance & Activity",
-                    subtitle = "Log Jumu'ah, classes, and volunteer hours",
-                    actionLabel = "Check In",
+                    title = stringResource(R.string.manage_attendance_title),
+                    subtitle = tr(
+                        en = "Log Jumu'ah, classes, and volunteer hours",
+                        fr = "Enregistrez Jumu'ah, les cours et le bénévolat",
+                        ar = "سجّل صلاة الجمعة والدروس وساعات التطوع"
+                    ),
+                    actionLabel = tr("Check In", "Pointage", "تسجيل"),
                     onActionClick = { showAttendanceDialog = true }
                 )
             }
@@ -492,7 +554,7 @@ fun ManageScreen(
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.HowToReg,
-                        title = "Attendance unavailable",
+                        title = tr("Attendance unavailable", "Présences indisponibles", "سجل الحضور غير متاح"),
                         message = state.message
                     )
                 }
@@ -501,8 +563,12 @@ fun ManageScreen(
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.HowToReg,
-                                title = "No check-ins recorded yet",
-                                message = "Keep track of your Jumu'ah prayers, halaqas, and volunteer shifts.",
+                                title = tr("No check-ins recorded yet", "Aucune présence enregistrée", "لم يتم تسجيل أي حضور بعد"),
+                                message = tr(
+                                    en = "Keep track of your Jumu'ah prayers, halaqas, and volunteer shifts.",
+                                    fr = "Suivez vos prières du vendredi, vos halaqas et vos tours de bénévolat.",
+                                    ar = "تتبع صلوات الجمعة وحلقات العلم ومناوبات التطوع."
+                                ),
                                 action = {
                                     Button(
                                         onClick = { showAttendanceDialog = true },
@@ -510,7 +576,7 @@ fun ManageScreen(
                                     ) {
                                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Log Attendance")
+                                        Text(tr("Log Attendance", "Enregistrer", "تسجيل الحضور"))
                                     }
                                 }
                             )
@@ -540,15 +606,31 @@ fun ManageScreen(
             // Internal Communications Board
             item {
                 val noticeSubtitle = when {
-                    currentRole == MemberRole.ADMIN -> "Leadership, volunteers & member bulletins"
-                    currentRole.canAccessLeadershipNotices -> "Community, Volunteer & Leadership bulletins"
-                    currentRole.canAccessVolunteerNotices -> "Community & Volunteer team briefings"
-                    else -> "Community-wide operational notices"
+                    currentRole == MemberRole.ADMIN -> tr(
+                        en = "Leadership, volunteers & member bulletins",
+                        fr = "Bulletins de la direction, des bénévoles et des membres",
+                        ar = "نشرات الإدارة والمتطوعين والأعضاء"
+                    )
+                    currentRole.canAccessLeadershipNotices -> tr(
+                        en = "Community, Volunteer & Leadership bulletins",
+                        fr = "Bulletins communauté, bénévoles et direction",
+                        ar = "نشرات المجتمع والمتطوعين والإدارة"
+                    )
+                    currentRole.canAccessVolunteerNotices -> tr(
+                        en = "Community & Volunteer team briefings",
+                        fr = "Briefings communauté et équipe bénévole",
+                        ar = "إحاطات المجتمع وفريق التطوع"
+                    )
+                    else -> tr(
+                        en = "Community-wide operational notices",
+                        fr = "Avis opérationnels de la communauté",
+                        ar = "إشعارات تشغيلية لجميع أفراد المجتمع"
+                    )
                 }
                 SectionHeader(
-                    title = "Internal Communications",
+                    title = stringResource(R.string.manage_notices_title),
                     subtitle = noticeSubtitle,
-                    actionLabel = if (viewModel.adminAccess) "Post" else null,
+                    actionLabel = if (viewModel.adminAccess) tr("Post", "Publier", "نشر") else null,
                     onActionClick = if (viewModel.adminAccess) {
                         { showNoticeDialog = true }
                     } else null
@@ -560,7 +642,7 @@ fun ManageScreen(
                 is UiState.Error -> item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Forum,
-                        title = "Notices unavailable",
+                        title = tr("Notices unavailable", "Avis indisponibles", "الإشعارات غير متاحة"),
                         message = state.message
                     )
                 }
@@ -569,8 +651,12 @@ fun ManageScreen(
                         item {
                             EmptyStateCard(
                                 icon = Icons.Rounded.Forum,
-                                title = "No internal notices",
-                                message = "Volunteer briefings, committee updates, and operational memos appear here.",
+                                title = tr("No internal notices", "Aucun avis interne", "لا توجد إشعارات داخلية"),
+                                message = tr(
+                                    en = "Volunteer briefings, committee updates, and operational memos appear here.",
+                                    fr = "Les briefings bénévoles, mises à jour de comités et notes internes apparaissent ici.",
+                                    ar = "تظهر هنا إحاطات المتطوعين وتحديثات اللجان والمذكرات الداخلية."
+                                ),
                                 action = if (viewModel.adminAccess) {
                                     {
                                         FilledTonalButton(
@@ -579,7 +665,7 @@ fun ManageScreen(
                                         ) {
                                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("Post Notice")
+                                            Text(tr("Post Notice", "Publier un avis", "نشر إشعار"))
                                         }
                                     }
                                 } else null
@@ -613,16 +699,32 @@ fun ManageScreen(
                 item {
                     RoleCapabilityBannerCard(
                         icon = Icons.Rounded.School,
-                        title = "Madarassatu Educator Access Active",
-                        description = "Your account has live faculty privileges: publish, edit, and archive Academy quiz questions and Madarassatu learning classes in the Programs tab, plus receive Leadership & Volunteer bulletins."
+                        title = tr(
+                            en = "Madarassatu Educator Access Active",
+                            fr = "Accès enseignant Madarassatu actif",
+                            ar = "صلاحية معلم المدرسة نشطة"
+                        ),
+                        description = tr(
+                            en = "Your account has live faculty privileges: publish, edit, and archive Academy quiz questions and Madarassatu learning classes in the Programs tab, plus receive Leadership & Volunteer bulletins.",
+                            fr = "Votre compte dispose des droits d'enseignant : publier, modifier et archiver les quiz de l'Académie et les cours de la Madarassatu dans l'onglet Programmes, et recevoir les bulletins direction et bénévoles.",
+                            ar = "يتمتع حسابك بصلاحيات الهيئة التعليمية: نشر وتعديل وأرشفة أسئلة المسابقة ودروس المدرسة في تبويب البرامج، واستلام نشرات الإدارة والمتطوعين."
+                        )
                     )
                 }
             } else if (!viewModel.adminAccess && currentRole == MemberRole.VOLUNTEER) {
                 item {
                     RoleCapabilityBannerCard(
                         icon = Icons.Rounded.VolunteerActivism,
-                        title = "Volunteer Service Team Active",
-                        description = "You receive Volunteer team briefings and instant push alerts for mosque community events, service drives, and emergency announcements."
+                        title = tr(
+                            en = "Volunteer Service Team Active",
+                            fr = "Équipe bénévole active",
+                            ar = "فريق العمل التطوعي نشط"
+                        ),
+                        description = tr(
+                            en = "You receive Volunteer team briefings and instant push alerts for mosque community events, service drives, and emergency announcements.",
+                            fr = "Vous recevez les briefings bénévoles et les alertes instantanées pour les événements de la mosquée, les actions solidaires et les annonces urgentes.",
+                            ar = "تتلقى إحاطات فريق المتطوعين والتنبيهات الفورية لفعاليات المسجد وحملات الخدمة والإعلانات الطارئة."
+                        )
                     )
                 }
             } else if (!viewModel.adminAccess && currentRole == MemberRole.TREASURER) {
@@ -634,19 +736,23 @@ fun ManageScreen(
 
                 item {
                     SectionHeader(
-                        title = "Baitul Mal Treasurer Desk",
-                        subtitle = "Live receipt verification, accounts & Nisab stewardship"
+                        title = tr("Baitul Mal Treasurer Desk", "Bureau du trésorier Baitul Mal", "مكتب أمين مال بيت المال"),
+                        subtitle = tr(
+                            en = "Live receipt verification, accounts & Nisab stewardship",
+                            fr = "Vérification des reçus, comptes et gestion du Nisab",
+                            ar = "التحقق من الإيصالات والحسابات وإدارة النصاب"
+                        )
                     )
                 }
                 item {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         AdminKpiTile(
-                            label = "Verified Funds",
+                            label = tr("Verified Funds", "Fonds vérifiés", "الأموال المؤكدة"),
                             value = formatMoneyFromCents(verifiedRaisedCents, paymentSettings.currencyCode.ifBlank { "XAF" }),
                             modifier = Modifier.weight(1f)
                         )
                         AdminKpiTile(
-                            label = "Pending Receipts",
+                            label = tr("Pending Receipts", "Reçus en attente", "إيصالات قيد المراجعة"),
                             value = "$pendingReceipts",
                             modifier = Modifier.weight(1f)
                         )
@@ -664,8 +770,20 @@ fun ManageScreen(
                 }
                 item {
                     SectionHeader(
-                        title = "Donations & Receipt Review",
-                        subtitle = if (pendingReceipts > 0) "$pendingReceipts pasted SMS receipt(s) awaiting review" else "Review USSD receipts to verify & credit campaigns"
+                        title = tr("Donations & Receipt Review", "Dons et vérification des reçus", "التبرعات ومراجعة الإيصالات"),
+                        subtitle = if (pendingReceipts > 0) {
+                            tr(
+                                en = "$pendingReceipts pasted SMS receipt(s) awaiting review",
+                                fr = "$pendingReceipts reçu(s) SMS en attente de vérification",
+                                ar = "$pendingReceipts إيصال(ات) SMS بانتظار المراجعة"
+                            )
+                        } else {
+                            tr(
+                                en = "Review USSD receipts to verify & credit campaigns",
+                                fr = "Vérifiez les reçus USSD pour créditer les campagnes",
+                                ar = "راجع إيصالات USSD للتأكيد وإضافة المبالغ للحملات"
+                            )
+                        }
                     )
                 }
                 when (val dState = allDonationsState) {
@@ -673,7 +791,7 @@ fun ManageScreen(
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Payments,
-                            title = "Ledger unavailable",
+                            title = tr("Ledger unavailable", "Registre indisponible", "السجل غير متاح"),
                             message = dState.message
                         )
                     }
@@ -682,8 +800,12 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.Payments,
-                                    title = "No contributions submitted yet",
-                                    message = "When members pay and paste their USSD/SMS receipt, it appears here live for verification."
+                                    title = tr("No contributions submitted yet", "Aucune contribution reçue", "لم تُقدّم أي تبرعات بعد"),
+                                    message = tr(
+                                        en = "When members pay and paste their USSD/SMS receipt, it appears here live for verification.",
+                                        fr = "Lorsque les membres collent leur reçu USSD/SMS, il apparaît ici pour vérification.",
+                                        ar = "عندما يدفع الأعضاء ويلصقون إيصال USSD/SMS يظهر هنا مباشرة للتحقق."
+                                    )
                                 )
                             }
                         } else {
@@ -732,8 +854,12 @@ fun ManageScreen(
 
                 item {
                     SectionHeader(
-                        title = "Realtime Admin Dashboard",
-                        subtitle = "Live Firestore metrics across all members & verified funds"
+                        title = stringResource(R.string.manage_dashboard_title),
+                        subtitle = tr(
+                            en = "Live Firestore metrics across all members & verified funds",
+                            fr = "Indicateurs en direct pour les membres et les fonds vérifiés",
+                            ar = "إحصاءات فورية لجميع الأعضاء والأموال المؤكدة"
+                        )
                     )
                 }
 
@@ -767,8 +893,20 @@ fun ManageScreen(
                 item {
                     val pendingAdmins = ((allAdminRequestsState as? UiState.Success)?.data ?: emptyList()).count { it.status == "PENDING" }
                     SectionHeader(
-                        title = "Admin Account Approvals",
-                        subtitle = if (pendingAdmins > 0) "$pendingAdmins awaiting your approval" else "Approve or decline leadership account requests"
+                        title = tr("Admin Account Approvals", "Approbations de comptes Admin", "موافقات حسابات المسؤولين"),
+                        subtitle = if (pendingAdmins > 0) {
+                            tr(
+                                en = "$pendingAdmins awaiting your approval",
+                                fr = "$pendingAdmins en attente de votre approbation",
+                                ar = "$pendingAdmins بانتظار موافقتك"
+                            )
+                        } else {
+                            tr(
+                                en = "Approve or decline leadership account requests",
+                                fr = "Approuvez ou refusez les demandes de direction",
+                                ar = "قبول أو رفض طلبات حسابات الإدارة"
+                            )
+                        }
                     )
                 }
                 when (val aState = allAdminRequestsState) {
@@ -776,7 +914,7 @@ fun ManageScreen(
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.VerifiedUser,
-                            title = "Approvals unavailable",
+                            title = tr("Approvals unavailable", "Approbations indisponibles", "الموافقات غير متاحة"),
                             message = aState.message
                         )
                     }
@@ -785,8 +923,12 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.VerifiedUser,
-                                    title = "No admin requests yet",
-                                    message = "When someone requests an Admin account on the portal, it appears here live for approval."
+                                    title = tr("No admin requests yet", "Aucune demande Admin", "لا توجد طلبات إدارة بعد"),
+                                    message = tr(
+                                        en = "When someone requests an Admin account on the portal, it appears here live for approval.",
+                                        fr = "Lorsqu'un utilisateur demande un compte Admin, la demande apparaît ici pour approbation.",
+                                        ar = "عندما يطلب شخص حساب مسؤول من البوابة يظهر هنا مباشرة للموافقة."
+                                    )
                                 )
                             }
                         } else {
@@ -798,7 +940,12 @@ fun ManageScreen(
                                     onReject = {
                                         viewModel.rejectAdminRequest(
                                             req,
-                                            "Your admin access request was declined at this time. Please contact mosque leadership for verification."
+                                            trText(
+                                                language = language,
+                                                en = "Your admin access request was declined at this time. Please contact mosque leadership for verification.",
+                                                fr = "Votre demande d'accès Admin a été refusée pour le moment. Contactez la direction de la mosquée.",
+                                                ar = "تم رفض طلب صلاحية المسؤول حاليًا. يرجى التواصل مع إدارة المسجد للتحقق."
+                                            )
                                         )
                                     },
                                     onDelete = { deletingAdminRequest = req }
@@ -821,8 +968,20 @@ fun ManageScreen(
                 // Live Community Moderation Queue (Reported Feed Posts)
                 item {
                     SectionHeader(
-                        title = "Community Moderation Queue",
-                        subtitle = if (openReportsCount > 0) "$openReportsCount flagged post(s) awaiting review" else "Review posts flagged by community members"
+                        title = tr("Community Moderation Queue", "File de modération", "قائمة مراجعة المحتوى"),
+                        subtitle = if (openReportsCount > 0) {
+                            tr(
+                                en = "$openReportsCount flagged post(s) awaiting review",
+                                fr = "$openReportsCount publication(s) signalée(s) en attente",
+                                ar = "$openReportsCount منشور(ات) مُبلّغ عنها بانتظار المراجعة"
+                            )
+                        } else {
+                            tr(
+                                en = "Review posts flagged by community members",
+                                fr = "Examinez les publications signalées par la communauté",
+                                ar = "راجع المنشورات المُبلّغ عنها من أعضاء المجتمع"
+                            )
+                        }
                     )
                 }
                 when (val repState = allPostReportsState) {
@@ -830,7 +989,7 @@ fun ManageScreen(
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Flag,
-                            title = "Moderation queue unavailable",
+                            title = tr("Moderation queue unavailable", "Modération indisponible", "قائمة المراجعة غير متاحة"),
                             message = repState.message
                         )
                     }
@@ -839,8 +998,12 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.Flag,
-                                    title = "All clear — no flagged posts",
-                                    message = "When members report a feed post, it appears here live for leadership review."
+                                    title = tr("All clear — no flagged posts", "Tout est clair — aucun signalement", "لا توجد منشورات مُبلّغ عنها"),
+                                    message = tr(
+                                        en = "When members report a feed post, it appears here live for leadership review.",
+                                        fr = "Lorsqu'un membre signale une publication, elle apparaît ici pour examen.",
+                                        ar = "عندما يبلّغ الأعضاء عن منشور يظهر هنا مباشرة لمراجعة الإدارة."
+                                    )
                                 )
                             }
                         } else {
@@ -853,7 +1016,12 @@ fun ManageScreen(
                                         viewModel.resolvePostReport(
                                             report = report,
                                             newStatus = "DISMISSED",
-                                            resolutionNote = "Reviewed by admin; post complies with community guidelines.",
+                                            resolutionNote = trText(
+                                                language = language,
+                                                en = "Reviewed by admin; post complies with community guidelines.",
+                                                fr = "Vérifié par l'admin ; la publication respecte les règles.",
+                                                ar = "تمت المراجعة من المسؤول؛ المنشور مطابق لإرشادات المجتمع."
+                                            ),
                                             removePost = false
                                         )
                                     },
@@ -878,8 +1046,20 @@ fun ManageScreen(
                 item {
                     val pendingReceipts = ((allDonationsState as? UiState.Success)?.data ?: emptyList()).count { it.status == "PENDING_REVIEW" }
                     SectionHeader(
-                        title = "Donations & Receipt Review",
-                        subtitle = if (pendingReceipts > 0) "$pendingReceipts pasted SMS receipt(s) awaiting review" else "Review USSD receipts to verify & update totals"
+                        title = tr("Donations & Receipt Review", "Dons et vérification des reçus", "التبرعات ومراجعة الإيصالات"),
+                        subtitle = if (pendingReceipts > 0) {
+                            tr(
+                                en = "$pendingReceipts pasted SMS receipt(s) awaiting review",
+                                fr = "$pendingReceipts reçu(s) SMS en attente de vérification",
+                                ar = "$pendingReceipts إيصال(ات) SMS بانتظار المراجعة"
+                            )
+                        } else {
+                            tr(
+                                en = "Review USSD receipts to verify & update totals",
+                                fr = "Vérifiez les reçus USSD pour mettre à jour les totaux",
+                                ar = "راجع إيصالات USSD للتأكيد وتحديث الإجماليات"
+                            )
+                        }
                     )
                 }
                 when (val dState = allDonationsState) {
@@ -887,7 +1067,7 @@ fun ManageScreen(
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Payments,
-                            title = "Ledger unavailable",
+                            title = tr("Ledger unavailable", "Registre indisponible", "السجل غير متاح"),
                             message = dState.message
                         )
                     }
@@ -896,8 +1076,12 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.Payments,
-                                    title = "No contributions submitted yet",
-                                    message = "When members pay and paste their USSD/SMS receipt, it appears here live for review."
+                                    title = tr("No contributions submitted yet", "Aucune contribution reçue", "لم تُقدّم أي تبرعات بعد"),
+                                    message = tr(
+                                        en = "When members pay and paste their USSD/SMS receipt, it appears here live for review.",
+                                        fr = "Lorsque les membres collent leur reçu USSD/SMS, il apparaît ici pour examen.",
+                                        ar = "عندما يدفع الأعضاء ويلصقون إيصال USSD/SMS يظهر هنا مباشرة للمراجعة."
+                                    )
                                 )
                             }
                         } else {
@@ -928,8 +1112,12 @@ fun ManageScreen(
                 // Live Ceremony & Aid Queue
                 item {
                     SectionHeader(
-                        title = "Ceremony & Aid Queue",
-                        subtitle = "Nikah, Aqiqah, counseling & Baitul Mal requests"
+                        title = tr("Ceremony & Aid Queue", "Cérémonies et demandes d'aide", "طلبات المناسبات والمساعدات"),
+                        subtitle = tr(
+                            en = "Nikah, Aqiqah, counseling & Baitul Mal requests",
+                            fr = "Nikah, Aqiqah, accompagnement et demandes Baitul Mal",
+                            ar = "طلبات النكاح والعقيقة والاستشارات وبيت المال"
+                        )
                     )
                 }
                 when (val rState = allRequestsState) {
@@ -937,7 +1125,7 @@ fun ManageScreen(
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.SupportAgent,
-                            title = "Queue unavailable",
+                            title = tr("Queue unavailable", "File indisponible", "القائمة غير متاحة"),
                             message = rState.message
                         )
                     }
@@ -946,8 +1134,12 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.SupportAgent,
-                                    title = "No pending requests",
-                                    message = "Confidential member requests will appear in real time for leadership review."
+                                    title = tr("No pending requests", "Aucune demande en attente", "لا توجد طلبات معلّقة"),
+                                    message = tr(
+                                        en = "Confidential member requests will appear in real time for leadership review.",
+                                        fr = "Les demandes confidentielles apparaîtront ici en temps réel pour examen.",
+                                        ar = "ستظهر طلبات الأعضاء السرية هنا فورًا لمراجعة الإدارة."
+                                    )
                                 )
                             }
                         } else {
@@ -977,8 +1169,12 @@ fun ManageScreen(
 
                 item {
                     SectionHeader(
-                        title = "Roles & Member Directory",
-                        subtitle = "Admin view · Non-PII roster & role permissions"
+                        title = tr("Roles & Member Directory", "Rôles et annuaire des membres", "الأدوار ودليل الأعضاء"),
+                        subtitle = tr(
+                            en = "Admin view · Non-PII roster & role permissions",
+                            fr = "Vue Admin · Liste des membres et permissions de rôle",
+                            ar = "عرض المسؤول · قائمة الأعضاء وصلاحيات الأدوار"
+                        )
                     )
                 }
                 when (val state = allMembersState) {
@@ -986,7 +1182,7 @@ fun ManageScreen(
                     is UiState.Error -> item {
                         EmptyStateCard(
                             icon = Icons.Rounded.AdminPanelSettings,
-                            title = "Directory unavailable",
+                            title = tr("Directory unavailable", "Annuaire indisponible", "الدليل غير متاح"),
                             message = state.message
                         )
                     }
@@ -995,8 +1191,12 @@ fun ManageScreen(
                             item {
                                 EmptyStateCard(
                                     icon = Icons.Rounded.Person,
-                                    title = "No registered members yet",
-                                    message = "As community members register, you can manage their roles and committees here."
+                                    title = tr("No registered members yet", "Aucun membre inscrit", "لا يوجد أعضاء مسجلون بعد"),
+                                    message = tr(
+                                        en = "As community members register, you can manage their roles and committees here.",
+                                        fr = "À mesure que les membres s'inscrivent, gérez leurs rôles et comités ici.",
+                                        ar = "مع تسجيل أعضاء المجتمع يمكنك إدارة أدوارهم ولجانهم هنا."
+                                    )
                                 )
                             }
                         } else {
@@ -1113,15 +1313,24 @@ fun ManageScreen(
 
     removeReportedPostTarget?.let { report ->
         ConfirmDeleteDialog(
-            title = "Remove Reported Post?",
-            message = "This will permanently delete ${report.postAuthorName}'s post from the Community Feed and mark this report RESOLVED.",
-            confirmLabel = "Remove Post",
+            title = tr("Remove Reported Post?", "Supprimer la publication signalée ?", "حذف المنشور المُبلّغ عنه؟"),
+            message = tr(
+                en = "This will permanently delete ${report.postAuthorName}'s post from the Community Feed and mark this report RESOLVED.",
+                fr = "Cela supprimera définitivement la publication de ${report.postAuthorName} du fil et marquera ce signalement comme RÉSOLU.",
+                ar = "سيؤدي هذا إلى حذف منشور ${report.postAuthorName} نهائيًا من الساحة وتحديد البلاغ كـ «تم الحل»."
+            ),
+            confirmLabel = tr("Remove Post", "Supprimer", "حذف المنشور"),
             onDismiss = { removeReportedPostTarget = null },
             onConfirm = {
                 viewModel.resolvePostReport(
                     report = report,
                     newStatus = "RESOLVED",
-                    resolutionNote = "Post removed by mosque admin after moderation review.",
+                    resolutionNote = trText(
+                        language = language,
+                        en = "Post removed by mosque admin after moderation review.",
+                        fr = "Publication supprimée par l'administrateur après modération.",
+                        ar = "تم حذف المنشور من قِبل مسؤول المسجد بعد المراجعة."
+                    ),
                     removePost = true
                 )
                 removeReportedPostTarget = null
@@ -1147,9 +1356,13 @@ fun ManageScreen(
 
     deletingAttendance?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Attendance Check-In?",
-            message = "Remove your \"${target.activityTitle}\" (${target.dateLabel}) check-in?",
-            confirmLabel = "Delete",
+            title = tr("Delete Attendance Check-In?", "Supprimer ce pointage ?", "حذف تسجيل الحضور؟"),
+            message = tr(
+                en = "Remove your \"${target.activityTitle}\" (${target.dateLabel}) check-in?",
+                fr = "Supprimer votre pointage « ${target.activityTitle} » (${target.dateLabel}) ?",
+                ar = "هل تريد حذف تسجيل «${target.activityTitle}» (${target.dateLabel})؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingAttendance = null },
             onConfirm = {
                 viewModel.deleteAttendance(target.id)
@@ -1160,9 +1373,13 @@ fun ManageScreen(
 
     deletingNotice?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Internal Notice?",
-            message = "Remove \"${target.title}\" from the internal communications board?",
-            confirmLabel = "Delete",
+            title = tr("Delete Internal Notice?", "Supprimer cet avis interne ?", "حذف الإشعار الداخلي؟"),
+            message = tr(
+                en = "Remove \"${target.title}\" from the internal communications board?",
+                fr = "Supprimer « ${target.title} » du tableau interne ?",
+                ar = "هل تريد حذف «${target.title}» من لوحة الإشعارات الداخلية؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingNotice = null },
             onConfirm = {
                 viewModel.deleteInternalNotice(target.id)
@@ -1173,9 +1390,13 @@ fun ManageScreen(
 
     deletingAdminRequest?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Past Approval Record?",
-            message = "Remove ${target.displayName}'s ${target.status.lowercase()} admin application from the archive?",
-            confirmLabel = "Delete",
+            title = tr("Delete Past Approval Record?", "Supprimer cet ancien dossier ?", "حذف سجل الموافقة السابق؟"),
+            message = tr(
+                en = "Remove ${target.displayName}'s ${localizedAdminStatus(target.status)} admin application from the archive?",
+                fr = "Supprimer la demande Admin (${localizedAdminStatus(target.status)}) de ${target.displayName} ?",
+                ar = "هل تريد حذف طلب الإدارة (${localizedAdminStatus(target.status)}) الخاص بـ ${target.displayName}؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingAdminRequest = null },
             onConfirm = {
                 viewModel.deleteAdminRequest(target.uid)
@@ -1186,9 +1407,13 @@ fun ManageScreen(
 
     deletingPostReport?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Report Record?",
-            message = "Clear this ${target.status.lowercase()} moderation report from the queue?",
-            confirmLabel = "Delete",
+            title = tr("Delete Report Record?", "Supprimer ce signalement ?", "حذف سجل البلاغ؟"),
+            message = tr(
+                en = "Clear this ${localizedReportStatus(target.status)} moderation report from the queue?",
+                fr = "Effacer ce signalement (${localizedReportStatus(target.status)}) de la file ?",
+                ar = "هل تريد مسح هذا البلاغ (${localizedReportStatus(target.status)}) من القائمة؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingPostReport = null },
             onConfirm = {
                 viewModel.deletePostReport(target.id)
@@ -1199,9 +1424,13 @@ fun ManageScreen(
 
     deletingDonation?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Ledger Record?",
-            message = "Permanently remove this ${target.status.lowercase().replace('_', ' ')} donation record from the queue?",
-            confirmLabel = "Delete",
+            title = tr("Delete Ledger Record?", "Supprimer cette écriture ?", "حذف سجل التبرع؟"),
+            message = tr(
+                en = "Permanently remove this ${localizedDonationStatus(target.status)} donation record from the queue?",
+                fr = "Supprimer définitivement ce don (${localizedDonationStatus(target.status)}) de la file ?",
+                ar = "هل تريد حذف سجل التبرع هذا (${localizedDonationStatus(target.status)}) نهائيًا من القائمة؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingDonation = null },
             onConfirm = {
                 viewModel.deleteDonation(target.id)
@@ -1212,9 +1441,13 @@ fun ManageScreen(
 
     deletingServiceRequestAdmin?.let { target ->
         ConfirmDeleteDialog(
-            title = "Delete Resolved Request?",
-            message = "Remove \"${target.subject}\" from the Ceremony & Aid queue?",
-            confirmLabel = "Delete",
+            title = tr("Delete Resolved Request?", "Supprimer la demande traitée ?", "حذف الطلب المكتمل؟"),
+            message = tr(
+                en = "Remove \"${target.subject}\" from the Ceremony & Aid queue?",
+                fr = "Supprimer « ${target.subject} » de la file cérémonies et aide ?",
+                ar = "هل تريد حذف «${target.subject}» من قائمة المناسبات والمساعدات؟"
+            ),
+            confirmLabel = tr("Delete", "Supprimer", "حذف"),
             onDismiss = { deletingServiceRequestAdmin = null },
             onConfirm = {
                 viewModel.deleteServiceRequest(target.userId, target.id)
@@ -1246,7 +1479,15 @@ private fun ShowMoreListButton(
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = if (expanded) "Show less" else "Show all ($totalCount · +${totalCount - previewCount} more)",
+            text = if (expanded) {
+                tr("Show less", "Afficher moins", "عرض أقل")
+            } else {
+                tr(
+                    en = "Show all ($totalCount · +${totalCount - previewCount} more)",
+                    fr = "Tout afficher ($totalCount · +${totalCount - previewCount} de plus)",
+                    ar = "عرض الكل ($totalCount · +${totalCount - previewCount} أخرى)"
+                )
+            },
             style = MaterialTheme.typography.labelLarge
         )
     }
@@ -1284,7 +1525,7 @@ private fun AttendanceRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(record.activityTitle, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
-                    text = "${AttendanceCategory.safeValueOf(record.category).label} · ${record.dateLabel}",
+                    text = "${localizedAttendanceCategory(AttendanceCategory.safeValueOf(record.category))} · ${record.dateLabel}",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1298,7 +1539,7 @@ private fun AttendanceRowCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete check-in",
+                    contentDescription = tr("Delete check-in", "Supprimer le pointage", "حذف تسجيل الحضور"),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1326,7 +1567,7 @@ private fun InternalNoticeCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 InfoBadge(
-                    label = NoticeAudience.safeValueOf(notice.audience).label,
+                    label = localizedNoticeAudience(NoticeAudience.safeValueOf(notice.audience)),
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
@@ -1339,7 +1580,7 @@ private fun InternalNoticeCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete notice",
+                                contentDescription = tr("Delete notice", "Supprimer l'avis", "حذف الإشعار"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -1384,7 +1625,7 @@ private fun AdminMemberRoleRow(
                     Text(member.displayName, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         text = buildString {
-                            append("Household ${member.householdSize}")
+                            append(tr("Household ${member.householdSize}", "Foyer ${member.householdSize}", "الأسرة ${member.householdSize}"))
                             if (member.committee.isNotBlank()) append(" · ${member.committee}")
                         },
                         style = MaterialTheme.typography.labelSmall,
@@ -1397,12 +1638,12 @@ private fun AdminMemberRoleRow(
                     onClick = { expanded = true },
                     modifier = Modifier.testTag("change_role_button_${member.userId}")
                 ) {
-                    Text(currentRole.label)
+                    Text(localizedMemberRoleLabel(currentRole))
                 }
                 DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     MemberRole.entries.forEach { role ->
                         DropdownMenuItem(
-                            text = { Text(role.label) },
+                            text = { Text(localizedMemberRoleLabel(role)) },
                             onClick = {
                                 expanded = false
                                 if (role != currentRole) onRoleSelected(role)
@@ -1439,20 +1680,20 @@ private fun MemberRegistrationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Member Registration", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Member Registration", "Inscription du membre", "تسجيل العضو"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("member_name_input"))
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(tr("Full Name", "Nom complet", "الاسم الكامل")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("member_name_input"))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = household, onValueChange = { household = it.filter(Char::isDigit) }, label = { Text("Household") }, singleLine = true, modifier = Modifier.weight(0.55f))
-                    OutlinedTextField(value = committee, onValueChange = { committee = it }, label = { Text("Committee") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = household, onValueChange = { household = it.filter(Char::isDigit) }, label = { Text(tr("Household", "Foyer", "أفراد الأسرة")) }, singleLine = true, modifier = Modifier.weight(0.55f))
+                    OutlinedTextField(value = committee, onValueChange = { committee = it }, label = { Text(tr("Committee", "Comité", "اللجنة")) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(value = skills, onValueChange = { skills = it }, label = { Text("Skills / Interests") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Private Contact Info (Owner & Admin Only)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("Phone") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = emergency, onValueChange = { emergency = it }, label = { Text("Emergency Contact") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = skills, onValueChange = { skills = it }, label = { Text(tr("Skills / Interests", "Compétences / Intérêts", "المهارات / الاهتمامات")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text(tr("Private Contact Info (Owner & Admin Only)", "Coordonnées privées (membre et admin uniquement)", "معلومات الاتصال الخاصة (للمالك والمسؤول فقط)"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(tr("Email", "E-mail", "البريد الإلكتروني")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text(tr("Phone", "Téléphone", "الهاتف")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text(tr("Address", "Adresse", "العنوان")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = emergency, onValueChange = { emergency = it }, label = { Text(tr("Emergency Contact", "Contact d'urgence", "جهة اتصال للطوارئ")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -1463,9 +1704,9 @@ private fun MemberRegistrationDialog(
                 },
                 enabled = name.trim().length >= 2,
                 modifier = Modifier.testTag("save_member_profile_button")
-            ) { Text("Save") }
+            ) { Text(tr("Save", "Enregistrer", "حفظ")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }
 
@@ -1474,29 +1715,32 @@ private fun LogAttendanceDialog(
     onDismiss: () -> Unit,
     onSubmit: (String, AttendanceCategory, String) -> Unit
 ) {
-    var title by remember { mutableStateOf("Jumu'ah Prayer") }
+    val language = LocalAppLanguage.current
+    var title by remember { mutableStateOf(trText(language, "Jumu'ah Prayer", "Prière du vendredi", "صلاة الجمعة")) }
     var category by remember { mutableStateOf(AttendanceCategory.JUMUAH) }
     var notes by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Check In Attendance", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Check In Attendance", "Enregistrer une présence", "تسجيل الحضور"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     AttendanceCategory.entries.forEach { cat ->
+                        val catLabel = localizedAttendanceCategory(cat)
                         FilterChip(
                             selected = category == cat,
                             onClick = {
                                 category = cat
-                                title = cat.label
+                                title = catLabel
                             },
-                            label = { Text(cat.label) }
+                            label = { Text(catLabel) },
+                            modifier = Modifier.heightIn(min = 48.dp)
                         )
                     }
                 }
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Activity") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("attendance_title_input"))
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes (optional)") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(tr("Activity", "Activité", "النشاط")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("attendance_title_input"))
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(tr("Notes (optional)", "Notes (facultatif)", "ملاحظات (اختياري)")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -1504,9 +1748,9 @@ private fun LogAttendanceDialog(
                 onClick = { onSubmit(title, category, notes) },
                 enabled = title.trim().length >= 3,
                 modifier = Modifier.testTag("submit_attendance_button")
-            ) { Text("Record") }
+            ) { Text(tr("Record", "Enregistrer", "تسجيل")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }
 
@@ -1521,14 +1765,19 @@ private fun PostNoticeDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Post Internal Notice", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Post Internal Notice", "Publier un avis interne", "نشر إشعار داخلي"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Subject") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Message") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text(tr("Subject", "Objet", "الموضوع")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text(tr("Message", "Message", "الرسالة")) }, minLines = 3, modifier = Modifier.fillMaxWidth())
                 Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NoticeAudience.entries.forEach { aud ->
-                        FilterChip(selected = audience == aud, onClick = { audience = aud }, label = { Text(aud.label) })
+                        FilterChip(
+                            selected = audience == aud,
+                            onClick = { audience = aud },
+                            label = { Text(localizedNoticeAudience(aud)) },
+                            modifier = Modifier.heightIn(min = 48.dp)
+                        )
                     }
                 }
             }
@@ -1538,9 +1787,9 @@ private fun PostNoticeDialog(
                 onClick = { onSubmit(title, body, audience) },
                 enabled = title.trim().length >= 3 && body.trim().length >= 5,
                 modifier = Modifier.testTag("submit_notice_button")
-            ) { Text("Post") }
+            ) { Text(tr("Post", "Publier", "نشر")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }
 
@@ -1627,15 +1876,15 @@ private fun NotificationPreferencesCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Realtime & Offline Reminders",
+                        text = stringResource(R.string.manage_reminders_title),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = if (pushSyncReady) {
-                            "Online FCM push + offline daily alarms active"
+                            tr("Online FCM push + offline daily alarms active", "Push FCM en ligne + alarmes quotidiennes hors ligne actifs", "إشعارات FCM المتصلة + المنبهات اليومية دون إنترنت نشطة")
                         } else {
-                            "Syncing background push (FCM) · Offline alarms ready"
+                            tr("Syncing background push (FCM) · Offline alarms ready", "Synchronisation push (FCM) · Alarmes hors ligne prêtes", "جارٍ مزامنة الإشعارات (FCM) · المنبهات دون إنترنت جاهزة")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (pushSyncReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1649,8 +1898,8 @@ private fun NotificationPreferencesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Daily Prayer Alerts", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Scheduled Adhan · Restores automatically after restart", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Daily Prayer Alerts", "Alertes de prière quotidiennes", "تنبيهات الصلاة اليومية"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(tr("Scheduled Adhan · Restores automatically after restart", "Adhan programmé · Restauré automatiquement au redémarrage", "أذان مجدول · يُستعاد تلقائيًا بعد إعادة التشغيل"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = prayerAlertsEnabled,
@@ -1658,14 +1907,15 @@ private fun NotificationPreferencesCard(
                     modifier = Modifier.testTag("manage_prayer_alerts_switch")
                 )
             }
+            AdhanAudioSettingsPanel(modifier = Modifier.padding(top = 4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Morning & Evening Adhkar", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Offline daily dhikr alarms at 6:15 AM & 5:30 PM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Morning & Evening Adhkar", "Adhkar du matin et du soir", "أذكار الصباح والمساء"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(tr("Offline daily dhikr alarms at 6:15 AM & 5:30 PM", "Rappels de dhikr hors ligne à 6h15 et 17h30", "منبهات أذكار يومية دون إنترنت الساعة 6:15 ص و5:30 م"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = adhkarAlertsEnabled,
@@ -1679,8 +1929,8 @@ private fun NotificationPreferencesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Daily Da'wah Reminder", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Offline Hadith & wisdom reflection each day at 12:45 PM", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Daily Da'wah Reminder", "Rappel Da'wah quotidien", "تذكير الدعوة اليومي"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(tr("Offline Hadith & wisdom reflection each day at 12:45 PM", "Hadith et réflexion hors ligne chaque jour à 12h45", "حديث وحكمة يومية دون إنترنت الساعة 12:45 ظهرًا"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = dawahAlertsEnabled,
@@ -1694,8 +1944,8 @@ private fun NotificationPreferencesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Announcements, Role & Feed Push", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Role-targeted push + live alerts when closed or online", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Announcements, Role & Feed Push", "Notifications annonces, rôle et fil", "إشعارات الإعلانات والأدوار والساحة"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(tr("Role-targeted push + live alerts when closed or online", "Alertes ciblées par rôle en direct ou en arrière-plan", "إشعارات موجّهة حسب الدور وتنبيهات مباشرة"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = feedAlertsEnabled,
@@ -1710,8 +1960,8 @@ private fun NotificationPreferencesCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Home-Screen Qur'an Widget", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                    Text("Pin rotating Arabic & English verses right on your home screen", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Home-Screen Qur'an Widget", "Widget Coran sur l'écran d'accueil", "أداة القرآن للشاشة الرئيسية"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(tr("Pin rotating Arabic & English verses right on your home screen", "Épinglez des versets rotatifs sur votre écran d'accueil", "ثبّت آيات متجددة بالعربية والترجمة على شاشتك الرئيسية"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FilledTonalButton(
                     onClick = onPinQuranWidget,
@@ -1719,7 +1969,7 @@ private fun NotificationPreferencesCard(
                 ) {
                     Icon(Icons.Rounded.Widgets, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Pin")
+                    Text(tr("Pin", "Épingler", "تثبيت"))
                 }
             }
         }
@@ -1759,27 +2009,27 @@ private fun AdminCommandKpiGrid(
             ) {
                 Icon(Icons.Rounded.Dashboard, contentDescription = null, tint = ChampagneGold)
                 Text(
-                    text = "Live Command Metrics",
+                    text = tr("Live Command Metrics", "Indicateurs de pilotage", "مؤشرات القيادة المباشرة"),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Members", "$membersCount", Modifier.weight(1f), darkSurface = true)
-                AdminKpiTile("Feed Posts", "$postsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Members", "Membres", "الأعضاء"), "$membersCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Feed Posts", "Publications", "المنشورات"), "$postsCount", Modifier.weight(1f), darkSurface = true)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Verified Raised", currencyText, Modifier.weight(1f), darkSurface = true)
-                AdminKpiTile("Pending Receipts", "$pendingReceiptsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Verified Raised", "Collecté vérifié", "المجموع المؤكد"), currencyText, Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Pending Receipts", "Reçus en attente", "إيصالات معلقة"), "$pendingReceiptsCount", Modifier.weight(1f), darkSurface = true)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Active Funds", "$activeCampaignsCount", Modifier.weight(1f), darkSurface = true)
-                AdminKpiTile("Pending Aid", "$pendingRequestsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Active Funds", "Fonds actifs", "الحملات النشطة"), "$activeCampaignsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Pending Aid", "Aides en attente", "طلبات المساعدة"), "$pendingRequestsCount", Modifier.weight(1f), darkSurface = true)
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AdminKpiTile("Live Quiz Qs", "$academyQuestionsCount", Modifier.weight(1f), darkSurface = true)
-                AdminKpiTile("Open Reports", "$openReportsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Live Quiz Qs", "Questions Quiz", "أسئلة المسابقة"), "$academyQuestionsCount", Modifier.weight(1f), darkSurface = true)
+                AdminKpiTile(tr("Open Reports", "Signalements", "بلاغات مفتوحة"), "$openReportsCount", Modifier.weight(1f), darkSurface = true)
             }
         }
     }
@@ -1795,13 +2045,11 @@ private fun AdminPaymentConfigCard(
     val nisabDisplay = remember(settings.nisabAmount, activeCurrency) {
         formatMoney(settings.nisabAmount.toDouble(), activeCurrency)
     }
-    val nisabMeta = remember(settings.nisabStandard, settings.nisabUpdatedLabel) {
-        settings.nisabUpdatedLabel.ifBlank {
-            when (settings.nisabStandard) {
-                "GOLD" -> "Gold (85g)"
-                "SILVER" -> "Silver (595g)"
-                else -> "Manual benchmark"
-            }
+    val nisabMeta = settings.nisabUpdatedLabel.ifBlank {
+        when (settings.nisabStandard) {
+            "GOLD" -> tr("Gold (85g)", "Or (85g)", "ذهب (85غ)")
+            "SILVER" -> tr("Silver (595g)", "Argent (595g)", "فضة (595غ)")
+            else -> tr("Manual benchmark", "Référence manuelle", "معيار يدوي")
         }
     }
     ElevatedCard(
@@ -1828,19 +2076,28 @@ private fun AdminPaymentConfigCard(
                     Icon(Icons.Rounded.Payments, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Payment Accounts ($activeCurrency)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        tr("Payment Accounts ($activeCurrency)", "Comptes de paiement ($activeCurrency)", "حسابات الدفع ($activeCurrency)"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                     val summary = buildList {
                         if (settings.mtnMomoNumber.isNotBlank()) add("MTN MoMo")
                         if (settings.orangeMoneyNumber.isNotBlank()) add("Orange Money")
-                        if (settings.bankAccountNumber.isNotBlank()) add("Bank")
-                    }.joinToString(" · ").ifBlank { "No account details configured yet" }
+                        if (settings.bankAccountNumber.isNotBlank()) add(tr("Bank", "Banque", "بنك"))
+                    }.joinToString(" · ").ifBlank {
+                        tr("No account details configured yet", "Aucun compte configuré", "لم يتم إعداد حسابات بعد")
+                    }
                     Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 FilledTonalButton(
                     onClick = onConfigure,
                     modifier = Modifier.testTag("manage_configure_payments_button")
                 ) {
-                    Text(if (settings.hasAnyAccountConfigured) "Edit" else "Set Up")
+                    Text(
+                        if (settings.hasAnyAccountConfigured) tr("Edit", "Modifier", "تعديل")
+                        else tr("Set Up", "Configurer", "إعداد")
+                    )
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -1857,7 +2114,11 @@ private fun AdminPaymentConfigCard(
                     Icon(Icons.Rounded.Scale, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Zakat Nisab Benchmark", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        tr("Zakat Nisab Benchmark", "Référence Nisab Zakat", "معيار نصاب الزكاة"),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                     Text(
                         text = "$nisabDisplay · $nisabMeta",
                         style = MaterialTheme.typography.bodySmall,
@@ -1868,7 +2129,7 @@ private fun AdminPaymentConfigCard(
                     onClick = onUpdateNisab,
                     modifier = Modifier.testTag("manage_update_nisab_button")
                 ) {
-                    Text("Nisab")
+                    Text(tr("Nisab", "Nisab", "النصاب"))
                 }
             }
         }
@@ -1882,7 +2143,7 @@ private fun AdminPostReportCard(
     onDismiss: () -> Unit,
     onDelete: () -> Unit
 ) {
-    val reasonLabel = PostReportReason.safeValueOf(report.reason).label
+    val reasonLabel = localizedPostReportReason(PostReportReason.safeValueOf(report.reason))
     val statusBg = when (report.status) {
         "RESOLVED" -> MaterialTheme.colorScheme.primaryContainer
         "DISMISSED" -> MaterialTheme.colorScheme.surfaceVariant
@@ -1917,7 +2178,7 @@ private fun AdminPostReportCard(
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     InfoBadge(
-                        label = report.status,
+                        label = localizedReportStatus(report.status),
                         containerColor = statusBg,
                         contentColor = statusFg
                     )
@@ -1928,15 +2189,20 @@ private fun AdminPostReportCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete report",
+                                contentDescription = tr("Delete report", "Supprimer le signalement", "حذف البلاغ"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
             }
+            val memberFallback = tr("Member", "Membre", "عضو")
             Text(
-                text = "Post by ${report.postAuthorName.ifBlank { "Member" }}",
+                text = tr(
+                    en = "Post by ${report.postAuthorName.ifBlank { memberFallback }}",
+                    fr = "Publication de ${report.postAuthorName.ifBlank { memberFallback }}",
+                    ar = "منشور من ${report.postAuthorName.ifBlank { memberFallback }}"
+                ),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -1957,7 +2223,11 @@ private fun AdminPostReportCard(
                 }
             }
             Text(
-                text = "Reported by ${report.reporterName.ifBlank { "Member" }} · ${report.dateLabel}",
+                text = tr(
+                    en = "Reported by ${report.reporterName.ifBlank { memberFallback }} · ${report.dateLabel}",
+                    fr = "Signalé par ${report.reporterName.ifBlank { memberFallback }} · ${report.dateLabel}",
+                    ar = "بلاغ من ${report.reporterName.ifBlank { memberFallback }} · ${report.dateLabel}"
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1980,13 +2250,13 @@ private fun AdminPostReportCard(
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Remove Post")
+                        Text(tr("Remove Post", "Supprimer", "حذف المنشور"))
                     }
                     OutlinedButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("dismiss_post_report_button_${report.id}")
                     ) {
-                        Text("Dismiss")
+                        Text(tr("Dismiss", "Ignorer", "تجاهل"))
                     }
                 }
             } else if (report.resolutionNote.isNotBlank()) {
@@ -2071,9 +2341,13 @@ private fun AdminDonationLedgerRow(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(donation.donorName.ifBlank { "Community Donor" }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "${FundType.safeValueOf(donation.fundType).label} · ${method.shortLabel} · ${donation.dateLabel}",
+                        donation.donorName.ifBlank { tr("Community Donor", "Donateur de la communauté", "متبرع من المجتمع") },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${localizedFundType(FundType.safeValueOf(donation.fundType))} · ${localizedPaymentMethodShort(method)} · ${donation.dateLabel}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -2087,7 +2361,7 @@ private fun AdminDonationLedgerRow(
                             color = MaterialTheme.colorScheme.primary
                         )
                         InfoBadge(
-                            label = donation.status.replace('_', ' '),
+                            label = localizedDonationStatus(donation.status),
                             containerColor = statusBg,
                             contentColor = statusFg
                         )
@@ -2099,7 +2373,7 @@ private fun AdminDonationLedgerRow(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete donation record",
+                                contentDescription = tr("Delete donation record", "Supprimer l'enregistrement du don", "حذف سجل التبرع"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -2108,7 +2382,7 @@ private fun AdminDonationLedgerRow(
             }
             if (donation.transactionRef.isNotBlank()) {
                 Text(
-                    text = "Ref: ${donation.transactionRef}",
+                    text = tr("Ref: ${donation.transactionRef}", "Réf : ${donation.transactionRef}", "المرجع: ${donation.transactionRef}"),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.primary
@@ -2130,7 +2404,11 @@ private fun AdminDonationLedgerRow(
                 }
             }
             if (donation.note.isNotBlank()) {
-                Text("Note: ${donation.note}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    tr("Note: ${donation.note}", "Note : ${donation.note}", "ملاحظة: ${donation.note}"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             if (donation.status == "PENDING_REVIEW" || donation.status == "RECORDED") {
                 Row(
@@ -2143,14 +2421,14 @@ private fun AdminDonationLedgerRow(
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Verify & Credit")
+                        Text(tr("Verify & Credit", "Vérifier et créditer", "تأكيد وإضافة"))
                     }
                     OutlinedButton(
                         onClick = onReject,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.testTag("reject_donation_button_${donation.id}")
                     ) {
-                        Text("Decline")
+                        Text(tr("Decline", "Refuser", "رفض"))
                     }
                 }
             }
@@ -2165,14 +2443,25 @@ private fun ReviewDonationReceiptDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    val language = LocalAppLanguage.current
     val displayCurrency = donation.currency.ifBlank { "USD" }
     val formatted = formatMoneyFromCents(donation.amountCents, displayCurrency)
-    var note by remember {
+    var note by remember(language, isApprove, formatted) {
         mutableStateOf(
             if (isApprove) {
-                "Verified $formatted receipt. JazakAllah Khair!"
+                trText(
+                    language = language,
+                    en = "Verified $formatted receipt. JazakAllah Khair!",
+                    fr = "Reçu de $formatted vérifié. JazakAllah Khair !",
+                    ar = "تم التحقق من إيصال $formatted. جزاك الله خيرًا!"
+                )
             } else {
-                "Could not match this USSD receipt message. Please double-check the SMS and resubmit."
+                trText(
+                    language = language,
+                    en = "Could not match this USSD receipt message. Please double-check the SMS and resubmit.",
+                    fr = "Impossible de vérifier ce reçu USSD. Veuillez revérifier le SMS et renvoyer.",
+                    ar = "تعذّرت مطابقة رسالة إيصال USSD هذه. يرجى التحقق من الرسالة وإعادة الإرسال."
+                )
             }
         )
     }
@@ -2181,7 +2470,11 @@ private fun ReviewDonationReceiptDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (isApprove) "Verify Payment Receipt" else "Decline Receipt",
+                text = if (isApprove) {
+                    tr("Verify Payment Receipt", "Vérifier le reçu de paiement", "التحقق من إيصال الدفع")
+                } else {
+                    tr("Decline Receipt", "Refuser le reçu", "رفض الإيصال")
+                },
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -2189,9 +2482,17 @@ private fun ReviewDonationReceiptDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = if (isApprove) {
-                        "Confirm you received $formatted from ${donation.donorName}. This marks it VERIFIED and updates dashboard & campaign totals live."
+                        tr(
+                            en = "Confirm you received $formatted from ${donation.donorName}. This marks it VERIFIED and updates dashboard & campaign totals live.",
+                            fr = "Confirmez la réception de $formatted de ${donation.donorName}. Le don sera marqué VÉRIFIÉ et les totaux seront mis à jour.",
+                            ar = "أكّد استلام $formatted من ${donation.donorName}. سيُعتمد الإيصال وتُحدّث إجماليات الحملات مباشرة."
+                        )
                     } else {
-                        "Notify ${donation.donorName} why this $formatted receipt could not be verified:"
+                        tr(
+                            en = "Notify ${donation.donorName} why this $formatted receipt could not be verified:",
+                            fr = "Informez ${donation.donorName} pourquoi ce reçu de $formatted n'a pas pu être vérifié :",
+                            ar = "أبلغ ${donation.donorName} بسبب تعذّر التحقق من إيصال $formatted:"
+                        )
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -2199,7 +2500,7 @@ private fun ReviewDonationReceiptDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text("Message to donor") },
+                    label = { Text(tr("Message to donor", "Message au donateur", "رسالة للمتبرع")) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth().testTag("review_donation_note_input")
                 )
@@ -2211,11 +2512,14 @@ private fun ReviewDonationReceiptDialog(
                 colors = if (isApprove) ButtonDefaults.buttonColors() else ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 modifier = Modifier.testTag("confirm_review_donation_button")
             ) {
-                Text(if (isApprove) "Confirm Verified" else "Send Decline")
+                Text(
+                    if (isApprove) tr("Confirm Verified", "Confirmer", "تأكيد الاعتماد")
+                    else tr("Send Decline", "Refuser", "إرسال الرفض")
+                )
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
@@ -2239,10 +2543,10 @@ private fun AdminServiceRequestQueueCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                InfoBadge(label = ServiceRequestCategory.safeValueOf(request.category).label)
+                InfoBadge(label = localizedServiceRequestCategory(ServiceRequestCategory.safeValueOf(request.category)))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     InfoBadge(
-                        label = request.status.replace('_', ' '),
+                        label = localizedRequestStatus(request.status),
                         containerColor = if (request.status == "RESOLVED") {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
@@ -2261,7 +2565,7 @@ private fun AdminServiceRequestQueueCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete resolved request",
+                                contentDescription = tr("Delete resolved request", "Supprimer la demande traitée", "حذف الطلب المكتمل"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -2278,13 +2582,13 @@ private fun AdminServiceRequestQueueCard(
                     OutlinedButton(
                         onClick = { onUpdateStatus("IN_REVIEW") },
                         modifier = Modifier.testTag("review_request_${request.id}")
-                    ) { Text("Mark In Review") }
+                    ) { Text(tr("Mark In Review", "En examen", "قيد المراجعة")) }
                 }
                 if (request.status != "RESOLVED") {
                     Button(
                         onClick = { onUpdateStatus("RESOLVED") },
                         modifier = Modifier.testTag("resolve_request_${request.id}")
-                    ) { Text("Mark Resolved") }
+                    ) { Text(tr("Mark Resolved", "Résolu", "تم الحل")) }
                 }
             }
         }
@@ -2312,13 +2616,13 @@ private fun AdminApprovalRequestCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 InfoBadge(
-                    label = request.requestedTitle.ifBlank { "Mosque Admin" },
+                    label = request.requestedTitle.ifBlank { tr("Mosque Admin", "Admin de la mosquée", "مسؤول المسجد") },
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     InfoBadge(
-                        label = request.status,
+                        label = localizedAdminStatus(request.status),
                         containerColor = when (request.status) {
                             "APPROVED" -> MaterialTheme.colorScheme.primaryContainer
                             "REJECTED" -> MaterialTheme.colorScheme.errorContainer
@@ -2337,7 +2641,7 @@ private fun AdminApprovalRequestCard(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
-                                contentDescription = "Delete past approval",
+                                contentDescription = tr("Delete past approval", "Supprimer l'ancien dossier", "حذف سجل الموافقة السابق"),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -2346,7 +2650,11 @@ private fun AdminApprovalRequestCard(
             }
             Text(request.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
-                text = "${request.email} · Applied ${request.dateLabel}",
+                text = tr(
+                    en = "${request.email} · Applied ${request.dateLabel}",
+                    fr = "${request.email} · Demandé le ${request.dateLabel}",
+                    ar = "${request.email} · بتاريخ ${request.dateLabel}"
+                ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -2362,14 +2670,14 @@ private fun AdminApprovalRequestCard(
                         onClick = onApprove,
                         modifier = Modifier.weight(1f).testTag("approve_admin_button_${request.uid}")
                     ) {
-                        Text("Approve & Notify")
+                        Text(tr("Approve & Notify", "Approuver", "موافقة وإشعار"))
                     }
                     OutlinedButton(
                         onClick = onReject,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                         modifier = Modifier.testTag("reject_admin_button_${request.uid}")
                     ) {
-                        Text("Decline")
+                        Text(tr("Decline", "Refuser", "رفض"))
                     }
                 }
             }
@@ -2383,26 +2691,36 @@ private fun ApproveAdminDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var message by remember {
+    val language = LocalAppLanguage.current
+    var message by remember(language, request.uid) {
         mutableStateOf(
-            "Assalamu Alaikum ${request.displayName.substringBefore(' ')}! Your Masjidul Umar Admin account (${request.requestedTitle}) has been approved. You can now access all admin tools."
+            trText(
+                language = language,
+                en = "Assalamu Alaikum ${request.displayName.substringBefore(' ')}! Your Masjidul Umar Admin account (${request.requestedTitle}) has been approved. You can now access all admin tools.",
+                fr = "Assalamu Alaikum ${request.displayName.substringBefore(' ')} ! Votre compte Admin Masjidul Umar (${request.requestedTitle}) a été approuvé. Vous pouvez désormais accéder à tous les outils.",
+                ar = "السلام عليكم ${request.displayName.substringBefore(' ')}! تمت الموافقة على حساب مسؤول مسجد عمر (${request.requestedTitle}). يمكنك الآن الوصول إلى جميع أدوات الإدارة."
+            )
         )
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Approve Admin Account", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Approve Admin Account", "Approuver le compte Admin", "الموافقة على حساب المسؤول"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "Grant full database admin privileges to ${request.displayName} (${request.email}) and send them this instant approval message:",
+                    text = tr(
+                        en = "Grant full database admin privileges to ${request.displayName} (${request.email}) and send them this instant approval message:",
+                        fr = "Accorder tous les privilèges administrateur à ${request.displayName} (${request.email}) et envoyer ce message de confirmation :",
+                        ar = "منح صلاحيات المسؤول الكاملة لـ ${request.displayName} (${request.email}) وإرسال رسالة الموافقة الفورية:"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 OutlinedTextField(
                     value = message,
                     onValueChange = { message = it },
-                    label = { Text("Approval message") },
+                    label = { Text(tr("Approval message", "Message d'approbation", "رسالة الموافقة")) },
                     minLines = 3,
                     modifier = Modifier.fillMaxWidth().testTag("approve_admin_message_input")
                 )
@@ -2414,13 +2732,129 @@ private fun ApproveAdminDialog(
                 enabled = message.trim().length >= 5,
                 modifier = Modifier.testTag("confirm_approve_admin_button")
             ) {
-                Text("Approve & Send")
+                Text(tr("Approve & Send", "Approuver et envoyer", "موافقة وإرسال"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }
 
+@Composable
+private fun LanguageSelectorCard(
+    currentLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
+) {
+    ElevatedCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("manage_language_card"),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        )
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Language,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.manage_language_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = stringResource(R.string.manage_language_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppLanguage.entries.forEach { lang ->
+                    FilterChip(
+                        selected = currentLanguage == lang,
+                        onClick = { onSelectLanguage(lang) },
+                        label = {
+                            Text(
+                                text = lang.nativeLabel,
+                                fontWeight = if (currentLanguage == lang) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("manage_lang_chip_${lang.code}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun localizedAttendanceCategory(category: AttendanceCategory): String = when (category) {
+    AttendanceCategory.JUMUAH -> tr("Jumu'ah Prayer", "Prière du vendredi", "صلاة الجمعة")
+    AttendanceCategory.HALAQA -> tr("Halaqa / Lecture", "Halaqa / Conférence", "حلقة / محاضرة")
+    AttendanceCategory.QURAN_CLASS -> tr("Qur'an Class", "Cours de Coran", "درس قرآن")
+    AttendanceCategory.VOLUNTEER -> tr("Volunteer Shift", "Tour bénévole", "مناوبة تطوع")
+    AttendanceCategory.BOARD -> tr("Committee / Board", "Comité / Conseil", "لجنة / مجلس")
+}
+
+@Composable
+private fun localizedNoticeAudience(audience: NoticeAudience): String = when (audience) {
+    NoticeAudience.ALL_MEMBERS -> tr("All Members", "Tous les membres", "جميع الأعضاء")
+    NoticeAudience.VOLUNTEERS -> tr("Volunteers", "Bénévoles", "المتطوعون")
+    NoticeAudience.LEADERSHIP -> tr("Leadership", "Direction", "الإدارة")
+}
+
+@Composable
+private fun localizedPostReportReason(reason: PostReportReason): String = when (reason) {
+    PostReportReason.INAPPROPRIATE -> tr("Inappropriate Content", "Contenu inapproprié", "محتوى غير لائق")
+    PostReportReason.MISINFORMATION -> tr("Misinformation", "Désinformation", "معلومات مضللة")
+    PostReportReason.SPAM -> tr("Spam / Promotion", "Spam / Publicité", "رسائل مزعجة / ترويج")
+    PostReportReason.HARASSMENT -> tr("Harassment", "Harcèlement", "مضايقة")
+    PostReportReason.OFF_TOPIC -> tr("Off-Topic", "Hors sujet", "خارج الموضوع")
+    PostReportReason.OTHER -> tr("Other", "Autre", "أخرى")
+}
+
+@Composable
+private fun localizedAdminStatus(status: String): String = when (status.uppercase()) {
+    "PENDING" -> tr("Pending", "En attente", "قيد الانتظار")
+    "APPROVED" -> tr("Approved", "Approuvé", "موافق عليه")
+    "REJECTED" -> tr("Rejected", "Refusé", "مرفوض")
+    else -> status.replace('_', ' ')
+}
+
+@Composable
+private fun localizedDonationStatus(status: String): String = when (status.uppercase()) {
+    "VERIFIED" -> tr("Verified", "Vérifié", "مؤكد")
+    "RECORDED" -> tr("Recorded", "Enregistré", "مسجل")
+    "PENDING_REVIEW" -> tr("Pending Review", "En attente", "قيد المراجعة")
+    "REJECTED" -> tr("Declined", "Refusé", "مرفوض")
+    else -> status.replace('_', ' ')
+}
+
+@Composable
+private fun localizedReportStatus(status: String): String = when (status.uppercase()) {
+    "OPEN" -> tr("Open", "Ouvert", "مفتوح")
+    "RESOLVED" -> tr("Resolved", "Résolu", "تم الحل")
+    "DISMISSED" -> tr("Dismissed", "Ignoré", "تم التجاهل")
+    else -> status.replace('_', ' ')
+}
 

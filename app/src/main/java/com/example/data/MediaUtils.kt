@@ -14,7 +14,7 @@ import java.io.File
 object MediaUtils {
 
     private val YOUTUBE_PATTERNS = listOf(
-        Regex("""(?:youtube\.com/watch\?(?:.*&)?v=|youtu\.be/|youtube\.com/embed/|youtube\.com/shorts/|youtube\.com/live/|m\.youtube\.com/watch\?(?:.*&)?v=)([A-Za-z0-9_-]{11})""")
+        Regex("""(?:youtube(?:-nocookie)?\.com/watch\?(?:.*&)?v=|youtu\.be/|youtube(?:-nocookie)?\.com/embed/|youtube\.com/shorts/|youtube\.com/live/|m\.youtube\.com/watch\?(?:.*&)?v=|youtube\.com/v/)([A-Za-z0-9_-]{11})""")
     )
 
     fun extractYouTubeVideoId(rawUrl: String): String? {
@@ -30,30 +30,98 @@ object MediaUtils {
     fun youTubeThumbnailUrl(videoId: String): String =
         "https://img.youtube.com/vi/$videoId/hqdefault.jpg"
 
-    fun youTubeEmbedUrl(videoId: String): String =
-        "https://www.youtube.com/embed/$videoId?playsinline=1&rel=0&modestbranding=1&enablejsapi=1&origin=https://www.youtube.com"
-
-    fun youTubeEmbedHtml(videoId: String): String {
+    fun youTubeEmbedUrl(videoId: String, origin: String = "https://com.aistudio.masjidumar.kqzmwx"): String {
         val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
-        val src = youTubeEmbedUrl(safeId)
+        val encodedOrigin = java.net.URLEncoder.encode(origin, "UTF-8")
+        return "https://www.youtube.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1&origin=$encodedOrigin"
+    }
+
+    fun youTubeMobileWatchUrl(videoId: String): String {
+        val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+        return "https://m.youtube.com/watch?v=$safeId"
+    }
+
+    fun youTubeEmbedHtml(videoId: String, origin: String = "https://com.aistudio.masjidumar.kqzmwx"): String {
+        val safeId = videoId.replace(Regex("[^A-Za-z0-9_-]"), "")
+        val encodedOrigin = java.net.URLEncoder.encode(origin, "UTF-8")
+        val iframeSrc = "https://www.youtube.com/embed/$safeId?playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1&origin=$encodedOrigin"
         return """
             <!DOCTYPE html>
             <html>
             <head>
+              <meta charset="utf-8"/>
               <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
+              <meta name="referrer" content="strict-origin-when-cross-origin"/>
               <style>
-                html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000000; overflow: hidden; }
-                iframe { border: 0; width: 100%; height: 100%; display: block; }
+                html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #071A14; overflow: hidden; }
+                #player, iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; display: block; }
               </style>
             </head>
             <body>
-              <iframe
-                src="$src"
-                title="YouTube video player"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                referrerpolicy="strict-origin-when-cross-origin"
-                allowfullscreen>
-              </iframe>
+              <div id="player"></div>
+              <script>
+                var reported = false;
+                function notifyReady() {
+                  if (window.AndroidYouTube && window.AndroidYouTube.onReady) {
+                    window.AndroidYouTube.onReady();
+                  }
+                }
+                function notifyError(code) {
+                  if (!reported && window.AndroidYouTube && window.AndroidYouTube.onError) {
+                    reported = true;
+                    window.AndroidYouTube.onError(String(code || 'embed_error'));
+                  }
+                }
+                var iframeFallbackTimer = setTimeout(function() {
+                  var playerEl = document.getElementById('player');
+                  if (playerEl && playerEl.tagName.toLowerCase() !== 'iframe') {
+                    playerEl.innerHTML = '<iframe src="$iframeSrc" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen onload="notifyReady()" onerror="notifyError(153)"></iframe>';
+                  }
+                }, 2500);
+                var tag = document.createElement('script');
+                tag.src = 'https://www.youtube.com/iframe_api';
+                tag.onerror = function() {
+                  clearTimeout(iframeFallbackTimer);
+                  document.getElementById('player').innerHTML = '<iframe src="$iframeSrc" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen onload="notifyReady()" onerror="notifyError(153)"></iframe>';
+                };
+                var firstScriptTag = document.getElementsByTagName('script')[0];
+                firstScriptTag.parentNode.insertBefore(tag, firstScriptTag);
+
+                var ytPlayer;
+                function onYouTubeIframeAPIReady() {
+                  clearTimeout(iframeFallbackTimer);
+                  try {
+                    ytPlayer = new YT.Player('player', {
+                      width: '100%',
+                      height: '100%',
+                      videoId: '$safeId',
+                      host: 'https://www.youtube.com',
+                      playerVars: {
+                        playsinline: 1,
+                        autoplay: 1,
+                        rel: 0,
+                        modestbranding: 1,
+                        fs: 1,
+                        origin: '$origin'
+                      },
+                      events: {
+                        onReady: function(event) {
+                          notifyReady();
+                          try { event.target.playVideo(); } catch (e) {}
+                        },
+                        onStateChange: function(event) {
+                          if (event.data === 1 || event.data === 3) notifyReady();
+                        },
+                        onError: function(event) {
+                          notifyError(event.data);
+                        }
+                      }
+                    });
+                  } catch (e) {
+                    notifyError(153);
+                  }
+                }
+              </script>
             </body>
             </html>
         """.trimIndent()

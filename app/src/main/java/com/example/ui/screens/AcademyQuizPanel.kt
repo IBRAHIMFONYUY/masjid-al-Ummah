@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AcademyProgress
 import com.example.data.AcademyQuestion
 import com.example.data.AcademyTopic
+import com.example.data.tr
 import com.example.ui.components.AdminLifecycleMenu
 import com.example.ui.components.InfoBadge
 import com.example.ui.theme.ChampagneGold
@@ -119,7 +120,7 @@ fun LazyListScope.academyQuizSection(
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "MY ACADEMY PROGRESS",
+                            text = tr("MY ACADEMY PROGRESS", "MA PROGRESSION ACADÉMIE", "تقدمي في الأكاديمية"),
                             style = MaterialTheme.typography.labelSmall,
                             color = ChampagneGold,
                             fontWeight = FontWeight.Bold
@@ -151,7 +152,7 @@ fun LazyListScope.academyQuizSection(
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = "$sessionStreak streak",
+                                            text = tr("$sessionStreak streak", "$sessionStreak suite", "سلسلة $sessionStreak"),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = ChampagneGoldInk,
                                             fontWeight = FontWeight.Bold
@@ -161,7 +162,11 @@ fun LazyListScope.academyQuizSection(
                             }
                         }
                         Text(
-                            text = "$totalCorrect/$totalAnswered correct · $accuracy% accuracy · ${questions.size} prompts",
+                            text = tr(
+                                "$totalCorrect/$totalAnswered correct · $accuracy% accuracy · ${questions.size} prompts",
+                                "$totalCorrect/$totalAnswered exact · $accuracy% précision · ${questions.size} questions",
+                                "$totalCorrect/$totalAnswered صحيح · الدقة $accuracy% · ${questions.size} سؤال"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = EmeraldMutedText
                         )
@@ -200,7 +205,7 @@ fun LazyListScope.academyQuizSection(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = if (topicAnswered > 0L) "$topicCorrect/$topicAnswered" else "Ready",
+                                    text = if (topicAnswered > 0L) "$topicCorrect/$topicAnswered" else tr("Ready", "Prêt", "جاهز"),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = ChampagneGold,
                                     fontWeight = FontWeight.Bold
@@ -226,7 +231,7 @@ fun LazyListScope.academyQuizSection(
                     selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
                     selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
                 ),
-                label = { Text("All (${questions.size})") }
+                label = { Text(tr("All (${questions.size})", "Tout (${questions.size})", "الكل (${questions.size})")) }
             )
             AcademyTopic.entries.forEach { topic ->
                 FilterChip(
@@ -262,7 +267,11 @@ fun LazyListScope.academyQuizSection(
                     Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
                 Spacer(Modifier.width(6.dp))
-                Text(if (isGeneratingAi) "Generating..." else "New AI Question", maxLines = 1)
+                Text(
+                    if (isGeneratingAi) tr("Generating...", "Génération...", "جارٍ التوليد...")
+                    else tr("New AI Question", "Question IA", "سؤال ذكي جديد"),
+                    maxLines = 1
+                )
             }
             OutlinedButton(
                 onClick = onShuffleDeck,
@@ -270,9 +279,9 @@ fun LazyListScope.academyQuizSection(
                     .heightIn(min = 48.dp)
                     .testTag("shuffle_academy_deck_button")
             ) {
-                Icon(Icons.Rounded.Shuffle, contentDescription = "Shuffle questions", modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Shuffle, contentDescription = tr("Shuffle questions", "Mélanger", "خلط الأسئلة"), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("Shuffle")
+                Text(tr("Shuffle", "Mélanger", "خلط"))
             }
             if (isAdmin) {
                 Button(
@@ -287,7 +296,7 @@ fun LazyListScope.academyQuizSection(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Publish", fontWeight = FontWeight.Bold)
+                    Text(tr("Publish", "Publier", "نشر"), fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -332,13 +341,13 @@ fun LazyListScope.academyQuizSection(
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             InfoBadge(
-                                label = if (q.questionType == "SCENARIO") "Scenario" else "MCQ",
+                                label = if (q.questionType == "SCENARIO") tr("Scenario", "Scénario", "موقف") else tr("MCQ", "QCM", "اختيار"),
                                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                             if (q.status == "ARCHIVED") {
                                 InfoBadge(
-                                    label = "Archived",
+                                    label = tr("Archived", "Archivé", "مؤرشف"),
                                     containerColor = MaterialTheme.colorScheme.surfaceVariant,
                                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -445,9 +454,9 @@ fun LazyListScope.academyQuizSection(
                             ) {
                                 Text(
                                     text = if (selectedOptionIndex?.toLong() == q.correctIndex) {
-                                        "MashaAllah! Correct · +25 XP"
+                                        tr("MashaAllah! Correct · +25 XP", "MashaAllah ! Correct · +25 XP", "ما شاء الله! إجابة صحيحة · +25 XP")
                                     } else {
-                                        "Keep Learning · +5 XP"
+                                        tr("Keep Learning · +5 XP", "Continuez d'apprendre · +5 XP", "واصل التعلم · +5 XP")
                                     },
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
@@ -460,7 +469,7 @@ fun LazyListScope.academyQuizSection(
                                 )
                                 if (q.reference.isNotBlank()) {
                                     Text(
-                                        text = "Source: ${q.reference}",
+                                        text = "${tr("Source", "Source", "المصدر")}: ${q.reference}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.secondary,
                                         fontWeight = FontWeight.SemiBold
@@ -483,7 +492,7 @@ fun LazyListScope.academyQuizSection(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Previous")
+                            Text(tr("Previous", "Précédent", "السابق"))
                         }
                         Button(
                             onClick = onNextQuestion,
@@ -495,7 +504,10 @@ fun LazyListScope.academyQuizSection(
                                 .heightIn(min = 48.dp)
                                 .testTag("next_academy_question_button")
                         ) {
-                            Text(if (answered) "Next Question" else "Skip")
+                            Text(
+                                if (answered) tr("Next Question", "Question suivante", "السؤال التالي")
+                                else tr("Skip", "Passer", "تخطي")
+                            )
                             Spacer(Modifier.width(6.dp))
                             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
@@ -527,7 +539,8 @@ fun CreateAcademyQuestionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                if (initial != null) "Edit Academy Question" else "Publish Academy Question",
+                if (initial != null) tr("Edit Academy Question", "Modifier la question", "تعديل السؤال")
+                else tr("Publish Academy Question", "Publier une question", "نشر سؤال للأكاديمية"),
                 style = MaterialTheme.typography.headlineSmall
             )
         },
@@ -544,18 +557,18 @@ fun CreateAcademyQuestionDialog(
                         FilterChip(selected = topic == t, onClick = { topic = t; isScenario = t == AcademyTopic.SCENARIO }, label = { Text(t.label) })
                     }
                 }
-                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text("Question / Scenario Prompt") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text("Option A") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text("Option B") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = optC, onValueChange = { optC = it }, label = { Text("Option C (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = optD, onValueChange = { optD = it }, label = { Text("Option D (optional)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = prompt, onValueChange = { prompt = it }, label = { Text(tr("Question / Scenario Prompt", "Question / Scénario", "السؤال أو الموقف")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = optA, onValueChange = { optA = it }, label = { Text(tr("Option A", "Option A", "الخيار أ")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = optB, onValueChange = { optB = it }, label = { Text(tr("Option B", "Option B", "الخيار ب")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = optC, onValueChange = { optC = it }, label = { Text(tr("Option C (optional)", "Option C (optionnel)", "الخيار ج (اختياري)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = optD, onValueChange = { optD = it }, label = { Text(tr("Option D (optional)", "Option D (optionnel)", "الخيار د (اختياري)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     (0..3).forEach { i ->
                         FilterChip(selected = correctIdx == i, onClick = { correctIdx = i }, label = { Text("${'A' + i}") })
                     }
                 }
-                OutlinedTextField(value = explanation, onValueChange = { explanation = it }, label = { Text("Explanation") }, minLines = 2, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = reference, onValueChange = { reference = it }, label = { Text("Source (e.g. Sahih al-Bukhari)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = explanation, onValueChange = { explanation = it }, label = { Text(tr("Explanation", "Explication", "الشرح")) }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = reference, onValueChange = { reference = it }, label = { Text(tr("Source (e.g. Sahih al-Bukhari)", "Source (ex. Sahih al-Bukhari)", "المصدر (مثال: صحيح البخاري)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
         confirmButton = {
@@ -575,9 +588,9 @@ fun CreateAcademyQuestionDialog(
                 enabled = prompt.trim().length >= 8 && options.size >= 2,
                 modifier = Modifier.testTag("submit_academy_question_button")
             ) {
-                Text(if (initial != null) "Save Changes" else "Publish Live")
+                Text(if (initial != null) tr("Save Changes", "Enregistrer", "حفظ التغييرات") else tr("Publish Live", "Publier en direct", "نشر مباشر"))
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) } }
     )
 }

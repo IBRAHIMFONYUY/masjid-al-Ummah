@@ -101,6 +101,11 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     title = title,
                     body = body
                 )
+                AdhanPlaybackService.startAdhan(
+                    context = context,
+                    prayerName = prayerName,
+                    prayerTime = prayerTime
+                )
 
                 // Automatically queue the next day's reminder so prayer alerts keep firing even without opening the app.
                 if (prayerIndex >= 0 && adhan24h.isNotBlank()) {

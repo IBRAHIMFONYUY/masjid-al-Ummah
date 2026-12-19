@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.PaymentSettings
+import com.example.data.tr
 
 @Composable
 fun PaymentSettingsDialog(
@@ -50,19 +51,23 @@ fun PaymentSettingsDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Payment Account Details", style = MaterialTheme.typography.headlineSmall) },
+        title = { Text(tr("Payment Account Details", "Coordonnées de paiement", "بيانات حسابات الدفع"), style = MaterialTheme.typography.headlineSmall) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Members see these accounts live before sending money and pasting their USSD/SMS receipt for your review.",
+                    text = tr(
+                        "Members see these accounts live before sending money and pasting their USSD/SMS receipt for your review.",
+                        "Les membres voient ces comptes en direct avant d'envoyer leur don et de coller leur reçu USSD/SMS pour vérification.",
+                        "يرى الأعضاء هذه الحسابات مباشرة قبل إرسال التبرع ولصق إيصال التحويل للمراجعة."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Text("Primary Currency", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text(tr("Primary Currency", "Devise principale", "العملة الأساسية"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -81,14 +86,14 @@ fun PaymentSettingsDialog(
                             currencyCode = "USD"
                             if (nisabText == "3500000") nisabText = "5750"
                         },
-                        label = { Text("US Dollar (USD)") }
+                        label = { Text(tr("US Dollar (USD)", "Dollar US (USD)", "دولار أمريكي (USD)")) }
                     )
                 }
 
                 OutlinedTextField(
                     value = nisabText,
                     onValueChange = { nisabText = it.filter(Char::isDigit) },
-                    label = { Text("Nisab Reference (${currencyDisplaySymbol(currencyCode)})") },
+                    label = { Text(tr("Nisab Reference (${currencyDisplaySymbol(currencyCode)})", "Référence Nisab (${currencyDisplaySymbol(currencyCode)})", "مرجع النصاب (${currencyDisplaySymbol(currencyCode)})")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("settings_nisab_input")
@@ -99,7 +104,7 @@ fun PaymentSettingsDialog(
                 OutlinedTextField(
                     value = mtnName,
                     onValueChange = { mtnName = it },
-                    label = { Text("Account Name") },
+                    label = { Text(tr("Account Name", "Nom du compte", "اسم الحساب")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("settings_mtn_name_input")
                 )
@@ -107,7 +112,7 @@ fun PaymentSettingsDialog(
                     OutlinedTextField(
                         value = mtnNumber,
                         onValueChange = { mtnNumber = it },
-                        label = { Text("MoMo Number") },
+                        label = { Text(tr("MoMo Number", "Numéro MoMo", "رقم MoMo")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.weight(1.3f).testTag("settings_mtn_number_input")
@@ -115,7 +120,7 @@ fun PaymentSettingsDialog(
                     OutlinedTextField(
                         value = mtnUssd,
                         onValueChange = { mtnUssd = it },
-                        label = { Text("USSD Code") },
+                        label = { Text(tr("USSD Code", "Code USSD", "رمز USSD")) },
                         singleLine = true,
                         modifier = Modifier.weight(0.9f)
                     )
@@ -126,7 +131,7 @@ fun PaymentSettingsDialog(
                 OutlinedTextField(
                     value = orangeName,
                     onValueChange = { orangeName = it },
-                    label = { Text("Account Name") },
+                    label = { Text(tr("Account Name", "Nom du compte", "اسم الحساب")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("settings_orange_name_input")
                 )
@@ -134,7 +139,7 @@ fun PaymentSettingsDialog(
                     OutlinedTextField(
                         value = orangeNumber,
                         onValueChange = { orangeNumber = it },
-                        label = { Text("OM Number") },
+                        label = { Text(tr("OM Number", "Numéro OM", "رقم OM")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
                         modifier = Modifier.weight(1.3f).testTag("settings_orange_number_input")
@@ -142,39 +147,39 @@ fun PaymentSettingsDialog(
                     OutlinedTextField(
                         value = orangeUssd,
                         onValueChange = { orangeUssd = it },
-                        label = { Text("USSD Code") },
+                        label = { Text(tr("USSD Code", "Code USSD", "رمز USSD")) },
                         singleLine = true,
                         modifier = Modifier.weight(0.9f)
                     )
                 }
 
                 HorizontalDivider()
-                Text("Bank Transfer (Optional)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                Text(tr("Bank Transfer (Optional)", "Virement bancaire (Optionnel)", "تحويل بنكي (اختياري)"), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
                 OutlinedTextField(
                     value = bankName,
                     onValueChange = { bankName = it },
-                    label = { Text("Bank Name") },
+                    label = { Text(tr("Bank Name", "Nom de la banque", "اسم البنك")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = bankAccountName,
                     onValueChange = { bankAccountName = it },
-                    label = { Text("Account Holder Name") },
+                    label = { Text(tr("Account Holder Name", "Titulaire du compte", "اسم صاحب الحساب")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = bankAccountNumber,
                     onValueChange = { bankAccountNumber = it },
-                    label = { Text("Account / IBAN Number") },
+                    label = { Text(tr("Account / IBAN Number", "Numéro de compte / IBAN", "رقم الحساب / IBAN")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = bankNotes,
                     onValueChange = { bankNotes = it },
-                    label = { Text("Branch / Routing Notes") },
+                    label = { Text(tr("Branch / Routing Notes", "Agence / Notes", "الفرع / ملاحظات")) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -183,7 +188,7 @@ fun PaymentSettingsDialog(
                 OutlinedTextField(
                     value = instructions,
                     onValueChange = { instructions = it },
-                    label = { Text("Instructions for Donors") },
+                    label = { Text(tr("Instructions for Donors", "Instructions aux donateurs", "تعليمات للمتبرعين")) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth().testTag("settings_instructions_input")
                 )
@@ -213,11 +218,11 @@ fun PaymentSettingsDialog(
                 },
                 modifier = Modifier.testTag("save_payment_settings_button")
             ) {
-                Text("Save Live")
+                Text(tr("Save Live", "Enregistrer", "حفظ مباشر"))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(tr("Cancel", "Annuler", "إلغاء")) }
         }
     )
 }

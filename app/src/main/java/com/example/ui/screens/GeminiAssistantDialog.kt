@@ -56,6 +56,7 @@ import com.example.BuildConfig
 import com.example.data.AiResponseState
 import com.example.data.getLocalDebugAppCheckSecret
 import com.example.data.isAppCheckError
+import com.example.data.tr
 import com.example.ui.MasjidViewModel
 import com.google.firebase.appcheck.FirebaseAppCheck
 
@@ -71,11 +72,11 @@ fun GeminiAssistantSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val quickPrompts = listOf(
-        "Zakat al-Fitr vs al-Mal",
-        "Nikah preparation checklist",
-        "Aqiqah naming ceremony steps",
-        "Draft a Jumu'ah reminder",
-        "Tajweed tips for beginners"
+        tr("Zakat al-Fitr vs al-Mal", "Zakat al-Fitr vs al-Mal", "الفرق بين زكاة الفطر والمال"),
+        tr("Nikah preparation checklist", "Liste de préparation au Nikah", "قائمة التحضير للنكاح"),
+        tr("Aqiqah naming ceremony steps", "Étapes de la cérémonie Aqiqah", "خطوات العقيقة والتسمية"),
+        tr("Draft a Jumu'ah reminder", "Rédiger un rappel du Jumu'ah", "اكتب تذكيراً ليوم الجمعة"),
+        tr("Tajweed tips for beginners", "Conseils de Tajweed débutant", "نصائح التجويد للمبتدئين")
     )
 
     ModalBottomSheet(
@@ -107,19 +108,19 @@ fun GeminiAssistantSheet(
                     )
                     Column {
                         Text(
-                            text = "Masjid Umar Assistant",
+                            text = tr("Masjid Umar Assistant", "Assistant Masjid Umar", "مساعد مسجد عمر"),
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Islamic knowledge, ceremonies & study help",
+                            text = tr("Islamic knowledge, ceremonies & study help", "Science islamique, cérémonies et étude", "العلوم الإسلامية والمناسبات والمساعدة الدراسية"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close assistant")
+                    Icon(Icons.Rounded.Close, contentDescription = tr("Close assistant", "Fermer l'assistant", "إغلاق المساعد"))
                 }
             }
 
@@ -146,7 +147,7 @@ fun GeminiAssistantSheet(
                 OutlinedTextField(
                     value = prompt,
                     onValueChange = { prompt = it },
-                    placeholder = { Text("Ask about Qur'an, Zakat, ceremonies...") },
+                    placeholder = { Text(tr("Ask about Qur'an, Zakat, ceremonies...", "Posez une question (Coran, Zakat...)", "اسأل عن القرآن أو الزكاة أو المناسبات...")) },
                     maxLines = 3,
                     modifier = Modifier
                         .weight(1f)
@@ -158,7 +159,7 @@ fun GeminiAssistantSheet(
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                     modifier = Modifier.testTag("gemini_send_button")
                 ) {
-                    Icon(Icons.Rounded.Send, contentDescription = "Ask", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.Send, contentDescription = tr("Ask", "Demander", "إرسال"), modifier = Modifier.size(18.dp))
                 }
             }
 
@@ -170,7 +171,11 @@ fun GeminiAssistantSheet(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Assalamu Alaikum! Ask a question above or choose a quick topic. For specific legal rulings (fatwa), always consult Ameer Alhadji Joro Tume Mobtaru Fonyuy or the mosque leadership.",
+                            text = tr(
+                                "Assalamu Alaikum! Ask a question above or choose a quick topic. For specific legal rulings (fatwa), always consult Ameer Alhadji Joro Tume Mobtaru Fonyuy or the mosque leadership.",
+                                "Assalamu Alaikum ! Posez une question ou choisissez un sujet. Pour les avis religieux (fatwa), consultez toujours la direction de la mosquée.",
+                                "السلام عليكم! اطرح سؤالاً أو اختر موضوعاً سريعاً. وللفتاوى الخاصة يرجى استشارة إمام المسجد أو القيادة."
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(14.dp)
@@ -184,7 +189,7 @@ fun GeminiAssistantSheet(
                             color = MaterialTheme.colorScheme.secondary
                         )
                         Text(
-                            text = "Preparing response...",
+                            text = tr("Preparing response...", "Préparation de la réponse...", "جارٍ إعداد الإجابة..."),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -231,8 +236,9 @@ fun GeminiAssistantSheet(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End
                             ) {
+                                val shareGuidanceTitle = tr("Share Guidance", "Partager le conseil", "مشاركة التوجيه")
                                 TextButton(onClick = { viewModel.clearAiState() }) {
-                                    Text("Clear")
+                                    Text(tr("Clear", "Effacer", "مسح"))
                                 }
                                 TextButton(
                                     onClick = {
@@ -240,12 +246,12 @@ fun GeminiAssistantSheet(
                                             type = "text/plain"
                                             putExtra(Intent.EXTRA_TEXT, state.text)
                                         }
-                                        context.startActivity(Intent.createChooser(intent, "Share Guidance"))
+                                        runCatching { context.startActivity(Intent.createChooser(intent, shareGuidanceTitle)) }
                                     }
                                 ) {
                                     Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Share")
+                                    Text(tr("Share", "Partager", "مشاركة"))
                                 }
                             }
                         }
@@ -302,17 +308,20 @@ fun AppCheckAwareErrorCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.9f)
                 )
-                if (!debugSecret.isNullOrBlank()) {
+                val tokenValue = debugSecret
+                if (!tokenValue.isNullOrBlank()) {
                     Text(
-                        text = debugSecret!!,
+                        text = tokenValue,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
                     FilledTonalButton(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", debugSecret))
-                            Toast.makeText(context, "Copied Debug App Check UUID", Toast.LENGTH_SHORT).show()
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            if (clipboard != null) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", tokenValue))
+                                Toast.makeText(context, "Copied Debug App Check UUID", Toast.LENGTH_SHORT).show()
+                            }
                         },
                         modifier = Modifier.testTag("copy_app_check_debug_token_button")
                     ) {

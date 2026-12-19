@@ -63,21 +63,28 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.data.AppLanguage
 import com.example.data.GoogleSignInButton
+import com.example.data.LocalHostActivity
 import com.example.data.LoginRolePortal
 import com.example.data.MosqueInfoData
 import com.example.data.attemptAutoSignIn
+import com.example.data.tr
 import com.example.ui.components.GeometricStarWatermark
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.EmeraldGlassButton
 
 @Composable
 fun AuthScreen(
+    selectedLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onAuthSuccess: (LoginRolePortal) -> Unit
 ) {
     val context = LocalContext.current
+    val hostActivity = LocalHostActivity.current
+    val authContext = hostActivity ?: context
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(authContext) { CredentialManager.create(authContext) }
     var selectedPortal by remember { mutableStateOf(LoginRolePortal.MEMBER) }
     var authError by remember { mutableStateOf<String?>(null) }
 
@@ -88,9 +95,9 @@ fun AuthScreen(
         label = "portal_accent"
     )
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(authContext) {
         attemptAutoSignIn(
-            context = context,
+            context = authContext,
             credentialManager = credentialManager,
             onAuthSuccess = { onAuthSuccess(selectedPortal) },
             onUnauthenticated = {},
@@ -143,6 +150,34 @@ fun AuthScreen(
                         .size(116.dp)
                 )
 
+                // Compact Language Selector Row (EN / FR / عر)
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 12.dp, start = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(AppLanguage.ENGLISH, AppLanguage.FRENCH, AppLanguage.ARABIC).forEach { lang ->
+                        val active = selectedLanguage == lang
+                        Surface(
+                            onClick = { onSelectLanguage(lang) },
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (active) ChampagneGold else EmeraldGlassButton,
+                            border = BorderStroke(1.dp, ChampagneGold.copy(alpha = if (active) 0.9f else 0.4f)),
+                            modifier = Modifier.testTag("auth_lang_${lang.code}")
+                        ) {
+                            Text(
+                                text = lang.shortLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color(0xFF1A291F) else Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -178,7 +213,7 @@ fun AuthScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Assalamu Alaikum · Digital Community Platform",
+                        text = stringResource(R.string.auth_hero_subtitle),
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.86f),
                         textAlign = TextAlign.Center
@@ -218,7 +253,7 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.height(20.dp))
 
                         Text(
-                            text = "Select Your Portal",
+                            text = stringResource(R.string.auth_select_portal),
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -226,7 +261,7 @@ fun AuthScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Choose how you would like to continue today",
+                            text = stringResource(R.string.auth_select_portal_hint),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -240,8 +275,8 @@ fun AuthScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             PortalChoiceCard(
-                                title = "Member",
-                                subtitle = "Community & Learning",
+                                title = stringResource(R.string.auth_member_title),
+                                subtitle = stringResource(R.string.auth_member_subtitle),
                                 icon = Icons.Rounded.Groups,
                                 selected = !isAdminSelected,
                                 accentColor = MaterialTheme.colorScheme.primary,
@@ -251,8 +286,8 @@ fun AuthScreen(
                                     .testTag("select_member_portal_card")
                             )
                             PortalChoiceCard(
-                                title = "Admin",
-                                subtitle = "Leadership & Funds",
+                                title = stringResource(R.string.auth_admin_title),
+                                subtitle = stringResource(R.string.auth_admin_subtitle),
                                 icon = Icons.Rounded.AdminPanelSettings,
                                 selected = isAdminSelected,
                                 accentColor = MaterialTheme.colorScheme.secondary,
@@ -283,20 +318,24 @@ fun AuthScreen(
                                     modifier = Modifier.padding(18.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    val title = if (adminMode) "Mosque Admin Access" else "Community Member Access"
+                                    val title = if (adminMode) {
+                                        tr("Mosque Admin Access", "Accès Admin de la Mosquée", "صلاحية مشرف المسجد")
+                                    } else {
+                                        tr("Community Member Access", "Accès Membre de la Communauté", "صلاحية عضو المجتمع")
+                                    }
                                     val items = if (adminMode) {
                                         listOf(
-                                            "Publish official announcements & notices",
-                                            "Launch Baitul Mal Zakat & relief campaigns",
-                                            "Manage programs, requests & member roles",
-                                            "Approve new leadership admin accounts"
+                                            tr("Publish official announcements & notices", "Publier les annonces et avis officiels", "نشر الإعلانات والتنبيهات الرسمية"),
+                                            tr("Launch Baitul Mal Zakat & relief campaigns", "Lancer les campagnes Zakat & entraide Baitul Mal", "إطلاق حملات الزكاة والإغاثة في بيت المال"),
+                                            tr("Manage programs, requests & member roles", "Gérer les programmes, demandes et rôles", "إدارة البرامج والطلبات وأدوار الأعضاء"),
+                                            tr("Approve new leadership admin accounts", "Approuver les nouveaux comptes admin", "اعتماد حسابات المشرفين الجدد")
                                         )
                                     } else {
                                         listOf(
-                                            "Share reminders, photos & videos on the Feed",
-                                            "Read Noble Qur'an & take Academy quizzes",
-                                            "Join Madarassatu & An-Nur study circles",
-                                            "Give Zakat & track live prayer reminders"
+                                            tr("Share reminders, photos & videos on the Feed", "Partager rappels, photos et vidéos sur le Fil", "مشاركة التذكيرات والصور ومقاطع الفيديو"),
+                                            tr("Read Noble Qur'an & take Academy quizzes", "Lire le Noble Coran et faire les quiz", "قراءة القرآن الكريم وحل اختبارات الأكاديمية"),
+                                            tr("Join Madarassatu & An-Nur study circles", "Rejoindre les cercles Madarassatu & An-Nur", "الانضمام إلى حلقات مدرسة الأمة والنور"),
+                                            tr("Give Zakat & track live prayer reminders", "Verser la Zakat et suivre les prières en direct", "دفع الزكاة ومتابعة تنبيهات الصلاة المباشرة")
                                         )
                                     }
 
@@ -343,7 +382,11 @@ fun AuthScreen(
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Text(
-                                                    text = "New admin accounts stay pending until approved in the database by leadership.",
+                                                    text = tr(
+                                                        "New admin accounts stay pending until approved in the database by leadership.",
+                                                        "Les nouveaux comptes admin restent en attente jusqu'à validation par la direction.",
+                                                        "تبقى حسابات المشرفين الجدد قيد الانتظار حتى توافق عليها القيادة."
+                                                    ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                                 )
@@ -357,11 +400,10 @@ fun AuthScreen(
                         Spacer(modifier = Modifier.height(24.dp))
 
                         Text(
-                            text = if (isAdminSelected) {
-                                "Sign in with Google to verify or request admin access"
-                            } else {
-                                "Sign in with Google to join the community"
-                            },
+                            text = stringResource(
+                                if (isAdminSelected) R.string.auth_sign_in_admin_hint
+                                else R.string.auth_sign_in_member_hint
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -395,7 +437,11 @@ fun AuthScreen(
 
                         Spacer(modifier = Modifier.height(20.dp))
                         Text(
-                            text = "Under leadership of ${MosqueInfoData.communityLeaderName}",
+                            text = tr(
+                                "Under leadership of ${MosqueInfoData.communityLeaderName}",
+                                "Sous la direction de ${MosqueInfoData.communityLeaderName}",
+                                "بإشراف ${stringResource(R.string.masjid_leader_name)}"
+                            ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center

@@ -279,6 +279,9 @@ service cloud.firestore {
              data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
              data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80 &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+             (!('parentCommentId' in data) || (data.parentCommentId is string && data.parentCommentId.size() <= 128)) &&
+             (!('replyToName' in data) || (data.replyToName is string && data.replyToName.size() <= 80)) &&
+             (!('likeCount' in data) || (data.likeCount is int && data.likeCount >= 0 && data.likeCount <= 1000000)) &&
              data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
              isValidTimestamp(data.createdAt);
     }
@@ -357,6 +360,58 @@ service cloud.firestore {
              data.feedAlertsEnabled is bool &&
              data.isAdmin is bool &&
              (!('role' in data) || data.role in ['MEMBER', 'VOLUNTEER', 'EDUCATOR', 'TREASURER', 'ADMIN']) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidKhutbah(data) {
+      return data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+             data.speaker is string && data.speaker.size() >= 2 && data.speaker.size() <= 100 &&
+             data.category in ['JUMUAH', 'TAFSIR', 'FIQH', 'SEERAH', 'YOUTH', 'RAMADAN'] &&
+             (!('summary' in data) || (data.summary is string && data.summary.size() <= 1200)) &&
+             data.audioUrl is string && data.audioUrl.size() >= 8 && data.audioUrl.size() <= 600 &&
+             (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 30)) &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             data.visibility == 'PUBLIC' &&
+             data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFastingLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.status in ['COMPLETED', 'QADA', 'MADE_UP', 'SUNNAH'] &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 200)) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidHabitLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.dateKey is string && data.dateKey.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+             data.quranRead is bool &&
+             data.hifzDone is bool &&
+             data.prayersDone is bool &&
+             data.adhkarDone is bool &&
+             data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 200 &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidImamRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.requestType in ['FATWA_QA', 'COUNSELING'] &&
+             data.topic in ['WORSHIP', 'FAMILY', 'MARRIAGE', 'YOUTH', 'FINANCE', 'NEW_MUSLIM', 'GENERAL'] &&
+             data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 120 &&
+             data.message is string && data.message.size() >= 10 && data.message.size() <= 2000 &&
+             (!('preferredDate' in data) || (data.preferredDate is string && data.preferredDate.size() <= 40)) &&
+             (!('preferredTime' in data) || (data.preferredTime is string && data.preferredTime.size() <= 40)) &&
+             data.anonymous is bool &&
+             data.status in ['SUBMITTED', 'ANSWERED', 'SCHEDULED', 'CLOSED'] &&
+             (!('imamReply' in data) || (data.imamReply is string && data.imamReply.size() <= 2500)) &&
+             (!('repliedByName' in data) || (data.repliedByName is string && data.repliedByName.size() <= 80)) &&
+             (!('scheduledSlot' in data) || (data.scheduledSlot is string && data.scheduledSlot.size() <= 80)) &&
+             data.dateLabel is string && data.dateLabel.size() >= 3 && data.dateLabel.size() <= 40 &&
+             isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
 
@@ -541,11 +596,57 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['token', 'platform', 'feedAlertsEnabled', 'isAdmin', 'role', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(deviceId) && (isOwner(userId) || isAdmin());
       }
+
+      match /fastingLogs/{dateKey} {
+        allow get: if isValidId(userId) && isValidId(dateKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(dateKey) && isOwner(userId) &&
+                                 isValidFastingLog(incoming()) &&
+                                 incoming().userId == request.auth.uid &&
+                                 incoming().dateKey == dateKey &&
+                                 incoming().keys().hasAll(['userId', 'dateKey', 'status', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'dateKey', 'status', 'note', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(dateKey) && isOwner(userId);
+      }
+
+      match /habitLogs/{dateKey} {
+        allow get: if isValidId(userId) && isValidId(dateKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create, update: if isValidId(userId) && isValidId(dateKey) && isOwner(userId) &&
+                                 isValidHabitLog(incoming()) &&
+                                 incoming().userId == request.auth.uid &&
+                                 incoming().dateKey == dateKey &&
+                                 incoming().keys().hasAll(['userId', 'dateKey', 'quranRead', 'hifzDone', 'prayersDone', 'adhkarDone', 'xpEarned', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['userId', 'dateKey', 'quranRead', 'hifzDone', 'prayersDone', 'adhkarDone', 'xpEarned', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(dateKey) && isOwner(userId);
+      }
+
+      match /imamRequests/{requestId} {
+        allow get: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || hasRole(['EDUCATOR', 'ADMIN']));
+        allow list: if isOwner(userId) || hasRole(['EDUCATOR', 'ADMIN']);
+        allow create: if isValidId(userId) && isValidId(requestId) && isOwner(userId) &&
+                         isValidImamRequest(incoming()) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().status == 'SUBMITTED' &&
+                         incoming().keys().hasAll(['userId', 'senderName', 'requestType', 'topic', 'subject', 'message', 'anonymous', 'status', 'dateLabel', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'senderName', 'requestType', 'topic', 'subject', 'message', 'preferredDate', 'preferredTime', 'anonymous', 'status', 'dateLabel', 'createdAt', 'updatedAt']);
+        allow update: if isValidId(userId) && isValidId(requestId) && hasRole(['EDUCATOR', 'ADMIN']) &&
+                         isValidImamRequest(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'imamReply', 'repliedByName', 'scheduledSlot', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(requestId) && (isOwner(userId) || isAdmin());
+      }
     }
 
     // Collection-group rule enabling Admin Command Dashboard realtime queue
     match /{path=**}/serviceRequests/{requestId} {
       allow list: if isAdmin();
+    }
+
+    // Collection-group rule enabling Imam / Educator private Q&A & Counseling inbox queue
+    match /{path=**}/imamRequests/{requestId} {
+      allow list: if hasRole(['EDUCATOR', 'ADMIN']);
     }
 
     // 3. Social Islamic Community Feed (All members can post, edit own post, like, comment, share; Admin can moderate)
@@ -591,11 +692,30 @@ service cloud.firestore {
                          isValidFeedComment(incoming()) &&
                          incoming().postId == postId &&
                          incoming().authorId == request.auth.uid &&
+                         (!('likeCount' in incoming()) || incoming().likeCount == 0) &&
                          incoming().keys().hasAll(['postId', 'authorId', 'authorName', 'text', 'dateLabel', 'createdAt']) &&
-                         incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'text', 'dateLabel', 'createdAt']);
-        allow update: if false;
+                         incoming().keys().hasOnly(['postId', 'authorId', 'authorName', 'text', 'parentCommentId', 'replyToName', 'likeCount', 'dateLabel', 'createdAt']);
+        allow update: if isValidId(postId) && isValidId(commentId) && isSignedIn() &&
+                         isValidFeedComment(incoming()) &&
+                         incoming().postId == existing().postId &&
+                         incoming().authorId == existing().authorId &&
+                         incoming().text == existing().text &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['likeCount']);
         allow delete: if isValidId(postId) && isValidId(commentId) && isSignedIn() &&
                          (existing().authorId == request.auth.uid || isAdmin());
+
+        match /likes/{userId} {
+          allow get: if isValidId(postId) && isValidId(commentId) && isValidId(userId) && isSignedIn();
+          allow list: if isSignedIn();
+          allow create: if isValidId(postId) && isValidId(commentId) && isValidId(userId) && isOwner(userId) &&
+                           incoming().userId == request.auth.uid &&
+                           isValidTimestamp(incoming().createdAt) &&
+                           incoming().keys().hasAll(['userId', 'createdAt']) &&
+                           incoming().keys().hasOnly(['userId', 'createdAt']);
+          allow update: if false;
+          allow delete: if isValidId(postId) && isValidId(commentId) && isValidId(userId) && isOwner(userId);
+        }
       }
     }
 
@@ -778,6 +898,23 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'reviewedBy', 'updatedAt']);
       allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 9. Khutbah & Lecture Audio Archive (Educator & Admin curated; readable by all members)
+    match /khutbahs/{khutbahId} {
+      allow get: if isValidId(khutbahId) && isSignedIn() && existing().visibility == 'PUBLIC';
+      allow list: if isSignedIn() && resource.data.visibility == 'PUBLIC';
+      allow create: if isValidId(khutbahId) && hasRole(['EDUCATOR', 'ADMIN']) &&
+                       isValidKhutbah(incoming()) &&
+                       incoming().authorId == request.auth.uid &&
+                       incoming().keys().hasAll(['title', 'speaker', 'category', 'audioUrl', 'dateLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'speaker', 'category', 'summary', 'audioUrl', 'durationLabel', 'dateLabel', 'visibility', 'authorId', 'createdAt', 'updatedAt']);
+      allow update: if isValidId(khutbahId) && hasRole(['EDUCATOR', 'ADMIN']) &&
+                       isValidKhutbah(incoming()) &&
+                       incoming().authorId == existing().authorId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'speaker', 'category', 'summary', 'audioUrl', 'durationLabel', 'dateLabel', 'updatedAt']);
+      allow delete: if isValidId(khutbahId) && isAdmin();
     }
   }
 }

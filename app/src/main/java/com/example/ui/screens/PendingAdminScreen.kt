@@ -57,6 +57,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.AdminAccessRequest
 import com.example.data.UiState
+import com.example.data.tr
 import com.example.ui.components.InfoBadge
 
 private val LEADERSHIP_ROLES = listOf(
@@ -67,6 +68,17 @@ private val LEADERSHIP_ROLES = listOf(
     "Youth Coordinator",
     "Board Trustee"
 )
+
+@Composable
+private fun localizedRoleLabel(role: String): String = when (role) {
+    "Imam / Khateeb" -> tr("Imam / Khateeb", "Imam / Khatib", "إمام / خطيب")
+    "Treasurer" -> tr("Treasurer", "Trésorier", "أمين الصندوق")
+    "Secretary" -> tr("Secretary", "Secrétaire", "كاتب / سكرتير")
+    "Madarassatu Lead" -> tr("Madarassatu Lead", "Responsable Madarassatu", "مشرف مدرسة الأمة")
+    "Youth Coordinator" -> tr("Youth Coordinator", "Coordinateur Jeunesse", "منسق الشباب")
+    "Board Trustee" -> tr("Board Trustee", "Membre du conseil", "عضو مجلس الإدارة")
+    else -> role
+}
 
 @Composable
 fun PendingAdminScreen(
@@ -102,8 +114,13 @@ fun PendingAdminScreen(
                 isAdminApproved || request?.status == "APPROVED" -> {
                     ApprovedStateCard(
                         message = request?.adminMessage?.takeIf { it.isNotBlank() }
-                            ?: "Assalamu Alaikum! Your Masjidul Umar Admin account has been approved. You now have full administrative access.",
-                        title = request?.requestedTitle?.ifBlank { "Mosque Admin" } ?: "Mosque Admin",
+                            ?: tr(
+                                "Assalamu Alaikum! Your Masjidul Umar Admin account has been approved. You now have full administrative access.",
+                                "Assalamu Alaikum ! Votre compte Admin Masjidul Umar a été approuvé. Vous avez désormais un accès complet.",
+                                "السلام عليكم! تم اعتماد حساب المشرف الخاص بك في مسجد عمر. لديك الآن صلاحية الإدارة الكاملة."
+                            ),
+                        title = request?.requestedTitle?.ifBlank { tr("Mosque Admin", "Admin Mosquée", "مشرف المسجد") }
+                            ?: tr("Mosque Admin", "Admin Mosquée", "مشرف المسجد"),
                         onEnterDashboard = onEnterApprovedAdmin
                     )
                 }
@@ -121,7 +138,11 @@ fun PendingAdminScreen(
                         ) {
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                             Text(
-                                text = "Verifying admin approval status...",
+                                text = tr(
+                                    "Verifying admin approval status...",
+                                    "Vérification du statut d'approbation...",
+                                    "جارٍ التحقق من حالة اعتماد المشرف..."
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -202,13 +223,17 @@ private fun RequestAdminAccessForm(
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Text(
-                    text = "Request Admin Account",
+                    text = tr("Request Admin Account", "Demander un compte Admin", "طلب حساب مشرف"),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "Submit your leadership details for database approval. You will be notified as soon as you are verified.",
+                    text = tr(
+                        "Submit your leadership details for database approval. You will be notified as soon as you are verified.",
+                        "Envoyez vos informations de responsabilité pour validation. Vous serez averti dès votre vérification.",
+                        "أرسل بياناتك القيادية للمراجعة والاعتماد. سيتم إشعارك فور التحقق من حسابك."
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -218,7 +243,7 @@ private fun RequestAdminAccessForm(
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Full Name") },
+                label = { Text(tr("Full Name", "Nom complet", "الاسم الكامل")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().testTag("admin_request_name_input")
             )
@@ -227,14 +252,14 @@ private fun RequestAdminAccessForm(
                 value = userEmail,
                 onValueChange = {},
                 enabled = false,
-                label = { Text("Verified Google Email") },
+                label = { Text(tr("Verified Google Email", "E-mail Google vérifié", "البريد الإلكتروني الموثق")) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Leadership Role / Title",
+                    text = tr("Leadership Role / Title", "Rôle / Titre de direction", "الدور / المسمى القيادي"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -246,7 +271,7 @@ private fun RequestAdminAccessForm(
                         FilterChip(
                             selected = selectedRole == role,
                             onClick = { selectedRole = role },
-                            label = { Text(role) }
+                            label = { Text(localizedRoleLabel(role)) }
                         )
                     }
                 }
@@ -255,7 +280,7 @@ private fun RequestAdminAccessForm(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it },
-                label = { Text("Brief note for verification (optional)") },
+                label = { Text(tr("Brief note for verification (optional)", "Note brève de vérification (optionnel)", "ملاحظة مختصرة للتحقق (اختياري)")) },
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth().testTag("admin_request_note_input")
             )
@@ -270,7 +295,11 @@ private fun RequestAdminAccessForm(
                     .height(52.dp)
                     .testTag("submit_admin_request_button")
             ) {
-                Text("Submit for Approval", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    tr("Submit for Approval", "Soumettre pour approbation", "إرسال للموافقة"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             OutlinedButton(
@@ -283,7 +312,7 @@ private fun RequestAdminAccessForm(
             ) {
                 Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Continue as Community Member")
+                Text(tr("Continue as Community Member", "Continuer comme Membre", "المتابعة كعضو في المجتمع"))
             }
 
             TextButton(
@@ -292,7 +321,7 @@ private fun RequestAdminAccessForm(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Sign Out")
+                Text(tr("Sign Out", "Se déconnecter", "تسجيل الخروج"))
             }
         }
     }
@@ -330,20 +359,24 @@ private fun WaitingApprovalCard(
             }
 
             InfoBadge(
-                label = "Submitted · Awaiting Approval",
+                label = tr("Submitted · Awaiting Approval", "Envoyé · En attente", "تم الإرسال · قيد المراجعة"),
                 containerColor = MaterialTheme.colorScheme.secondaryContainer,
                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer
             )
 
             Text(
-                text = "Your Admin Account Is Under Review",
+                text = tr("Your Admin Account Is Under Review", "Votre compte Admin est en cours d'examen", "حساب المشرف قيد المراجعة"),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
 
             Text(
-                text = "Your request was submitted successfully and saved to the Masjidul Umar database. As soon as leadership approves your account, you will receive a message and instant access here.",
+                text = tr(
+                    "Your request was submitted successfully and saved to the Masjidul Umar database. As soon as leadership approves your account, you will receive a message and instant access here.",
+                    "Votre demande a été enregistrée. Dès l'approbation par la direction, vous recevrez un message et un accès immédiat ici.",
+                    "تم إرسال طلبك وحفظه بنجاح. فور موافقة الإدارة ستصلك رسالة ويتاح لك الدخول مباشرة."
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -364,13 +397,13 @@ private fun WaitingApprovalCard(
                     modifier = Modifier.padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    SummaryRow("Applicant", request.displayName)
+                    SummaryRow(tr("Applicant", "Demandeur", "مقدم الطلب"), request.displayName)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SummaryRow("Email", request.email)
+                    SummaryRow(tr("Email", "E-mail", "البريد الإلكتروني"), request.email)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SummaryRow("Requested Role", request.requestedTitle)
+                    SummaryRow(tr("Requested Role", "Rôle demandé", "الدور المطلوب"), request.requestedTitle)
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                    SummaryRow("Submitted", request.dateLabel)
+                    SummaryRow(tr("Submitted", "Soumis le", "تاريخ الإرسال"), request.dateLabel)
                 }
             }
 
@@ -385,7 +418,7 @@ private fun WaitingApprovalCard(
                     modifier = Modifier.size(16.dp)
                 )
                 Text(
-                    text = "Listening live for approval...",
+                    text = tr("Listening live for approval...", "En attente d'approbation en direct...", "في انتظار الموافقة مباشرة..."),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
@@ -402,7 +435,7 @@ private fun WaitingApprovalCard(
             ) {
                 Icon(Icons.Rounded.Groups, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Use Community App While Waiting")
+                Text(tr("Use Community App While Waiting", "Utiliser l'app en attendant", "استخدام التطبيق أثناء الانتظار"))
             }
 
             TextButton(
@@ -411,7 +444,7 @@ private fun WaitingApprovalCard(
             ) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Sign Out")
+                Text(tr("Sign Out", "Se déconnecter", "تسجيل الخروج"))
             }
         }
     }
@@ -449,13 +482,13 @@ private fun ApprovedStateCard(
             }
 
             InfoBadge(
-                label = "Approved · $title",
+                label = "${tr("Approved", "Approuvé", "معتمد")} · $title",
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = Color.White
             )
 
             Text(
-                text = "Welcome, Admin!",
+                text = tr("Welcome, Admin!", "Bienvenue, Admin !", "مرحباً بك أيها المشرف!"),
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -478,7 +511,11 @@ private fun ApprovedStateCard(
                     .height(54.dp)
                     .testTag("enter_approved_admin_button")
             ) {
-                Text("Access Admin Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(
+                    tr("Access Admin Account", "Accéder au compte Admin", "دخول لوحة المشرف"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
@@ -516,7 +553,7 @@ private fun RejectedStateCard(
             }
 
             Text(
-                text = "Admin Request Not Approved",
+                text = tr("Admin Request Not Approved", "Demande Admin non approuvée", "لم تتم الموافقة على طلب الإدارة"),
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -524,7 +561,11 @@ private fun RejectedStateCard(
 
             Text(
                 text = request.adminMessage.ifBlank {
-                    "Your admin access request was not approved at this time. Please reach out to mosque leadership for verification."
+                    tr(
+                        "Your admin access request was not approved at this time. Please reach out to mosque leadership for verification.",
+                        "Votre demande d'accès admin n'a pas été approuvée pour le moment. Veuillez contacter la direction de la mosquée.",
+                        "لم تتم الموافقة على طلب صلاحية الإدارة حالياً. يرجى التواصل مع إدارة المسجد للتحقق."
+                    )
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -536,13 +577,13 @@ private fun RejectedStateCard(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().height(50.dp)
             ) {
-                Text("Continue as Community Member")
+                Text(tr("Continue as Community Member", "Continuer comme Membre", "المتابعة كعضو في المجتمع"))
             }
 
             TextButton(onClick = onSignOut) {
                 Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Sign Out")
+                Text(tr("Sign Out", "Se déconnecter", "تسجيل الخروج"))
             }
         }
     }

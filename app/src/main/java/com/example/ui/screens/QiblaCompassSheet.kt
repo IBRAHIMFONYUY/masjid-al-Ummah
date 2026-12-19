@@ -74,6 +74,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.LivePrayerData
 import com.example.data.QiblaCalculator
+import com.example.data.tr
 import com.example.ui.components.InfoBadge
 import java.util.Locale
 import kotlin.math.abs
@@ -147,22 +148,26 @@ fun QiblaCompassSheet(
                 override fun onSensorChanged(event: SensorEvent) {
                     val azimuthDeg: Float? = when (event.sensor.type) {
                         Sensor.TYPE_ROTATION_VECTOR -> {
-                            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-                            SensorManager.getOrientation(rotationMatrix, orientationAngles)
-                            Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
+                            runCatching {
+                                SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                                SensorManager.getOrientation(rotationMatrix, orientationAngles)
+                                Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
+                            }.getOrNull()
                         }
                         Sensor.TYPE_ACCELEROMETER -> {
-                            System.arraycopy(event.values, 0, gravity, 0, 3)
-                            hasGravity = true
-                            if (hasMagnetic && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
+                            val len = minOf(event.values.size, 3)
+                            System.arraycopy(event.values, 0, gravity, 0, len)
+                            hasGravity = len == 3
+                            if (hasMagnetic && hasGravity && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
                                 SensorManager.getOrientation(rotationMatrix, orientationAngles)
                                 Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
                             } else null
                         }
                         Sensor.TYPE_MAGNETIC_FIELD -> {
-                            System.arraycopy(event.values, 0, geomagnetic, 0, 3)
-                            hasMagnetic = true
-                            if (hasGravity && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
+                            val len = minOf(event.values.size, 3)
+                            System.arraycopy(event.values, 0, geomagnetic, 0, len)
+                            hasMagnetic = len == 3
+                            if (hasGravity && hasMagnetic && SensorManager.getRotationMatrix(rotationMatrix, null, gravity, geomagnetic)) {
                                 SensorManager.getOrientation(rotationMatrix, orientationAngles)
                                 Math.toDegrees(orientationAngles[0].toDouble()).toFloat()
                             } else null
@@ -253,7 +258,7 @@ fun QiblaCompassSheet(
                     title = {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = "Qibla Compass",
+                                text = tr("Qibla Compass", "Boussole Qibla", "بوصلة القبلة"),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold
                             )
@@ -271,7 +276,7 @@ fun QiblaCompassSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close Qibla compass"
+                                contentDescription = tr("Close Qibla compass", "Fermer la boussole", "إغلاق البوصلة")
                             )
                         }
                     },
@@ -282,7 +287,7 @@ fun QiblaCompassSheet(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.EditLocationAlt,
-                                contentDescription = "Change city for Qibla"
+                                contentDescription = tr("Change city for Qibla", "Changer de ville", "تغيير المدينة")
                             )
                         }
                     },
@@ -329,17 +334,25 @@ fun QiblaCompassSheet(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 val title = when {
-                                    !hasSensorHardware -> "Compass sensor unavailable"
-                                    !hasFirstReading -> "Reading compass sensor..."
-                                    isAligned -> "Aligned with Qibla"
-                                    signedDiff > 0 -> "Turn right ${abs(signedDiff).roundToInt()}°"
-                                    else -> "Turn left ${abs(signedDiff).roundToInt()}°"
+                                    !hasSensorHardware -> tr("Compass sensor unavailable", "Capteur boussole indisponible", "مستشعر البوصلة غير متوفر")
+                                    !hasFirstReading -> tr("Reading compass sensor...", "Lecture de la boussole...", "جارٍ قراءة المستشعر...")
+                                    isAligned -> tr("Aligned with Qibla", "Aligné vers la Qibla", "متجه نحو القبلة")
+                                    signedDiff > 0 -> tr("Turn right ${abs(signedDiff).roundToInt()}°", "Tournez à droite ${abs(signedDiff).roundToInt()}°", "استدر يميناً ${abs(signedDiff).roundToInt()}°")
+                                    else -> tr("Turn left ${abs(signedDiff).roundToInt()}°", "Tournez à gauche ${abs(signedDiff).roundToInt()}°", "استدر يساراً ${abs(signedDiff).roundToInt()}°")
                                 }
                                 val subtitle = when {
-                                    !hasSensorHardware -> "Showing True North Qibla angle (${qiblaBearing.roundToInt()}° $qiblaCardinal) for ${prayerData.city}."
-                                    !hasFirstReading -> "Hold your device flat away from metal objects."
-                                    isAligned -> "Your device is facing Al-Masjid al-Haram in Makkah."
-                                    else -> "Heading ${smoothedAzimuth.roundToInt()}° · Qibla is ${qiblaBearing.roundToInt()}° $qiblaCardinal"
+                                    !hasSensorHardware -> tr(
+                                        "Showing True North Qibla angle (${qiblaBearing.roundToInt()}° $qiblaCardinal) for ${prayerData.city}.",
+                                        "Angle Qibla Nord vrai (${qiblaBearing.roundToInt()}° $qiblaCardinal) pour ${prayerData.city}.",
+                                        "زاوية القبلة من الشمال الحقيقي (${qiblaBearing.roundToInt()}° $qiblaCardinal) لمدينة ${prayerData.city}."
+                                    )
+                                    !hasFirstReading -> tr("Hold your device flat away from metal objects.", "Tenez l'appareil à plat loin du métal.", "أمسك الجهاز بشكل مسطح بعيداً عن المعادن.")
+                                    isAligned -> tr("Your device is facing Al-Masjid al-Haram in Makkah.", "Votre appareil fait face à La Mecque.", "جهازك متجه نحو المسجد الحرام في مكة.")
+                                    else -> tr(
+                                        "Heading ${smoothedAzimuth.roundToInt()}° · Qibla is ${qiblaBearing.roundToInt()}° $qiblaCardinal",
+                                        "Cap ${smoothedAzimuth.roundToInt()}° · Qibla : ${qiblaBearing.roundToInt()}° $qiblaCardinal",
+                                        "الاتجاه ${smoothedAzimuth.roundToInt()}° · القبلة ${qiblaBearing.roundToInt()}° $qiblaCardinal"
+                                    )
                                 }
                                 Text(
                                     text = title,
@@ -369,7 +382,11 @@ fun QiblaCompassSheet(
                             ) {
                                 Icon(Icons.Rounded.WarningAmber, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Text(
-                                    text = "Magnetic interference detected — move your phone in a figure-8 to calibrate.",
+                                    text = tr(
+                                        "Magnetic interference detected — move your phone in a figure-8 to calibrate.",
+                                        "Interférence magnétique — déplacez le téléphone en forme de 8 pour calibrer.",
+                                        "تم رصد تداخل مغناطيسي — حرّك الهاتف على شكل رقم 8 للمعايرة."
+                                    ),
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -501,7 +518,11 @@ fun QiblaCompassSheet(
                                 .padding(bottom = 36.dp)
                         ) {
                             InfoBadge(
-                                label = "Qibla ${qiblaBearing.roundToInt()}° $qiblaCardinal",
+                                label = tr(
+                                    "Qibla ${qiblaBearing.roundToInt()}° $qiblaCardinal",
+                                    "Qibla ${qiblaBearing.roundToInt()}° $qiblaCardinal",
+                                    "القبلة ${qiblaBearing.roundToInt()}° $qiblaCardinal"
+                                ),
                                 containerColor = if (isAligned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = if (isAligned) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer
                             )
@@ -526,19 +547,20 @@ fun QiblaCompassSheet(
                             ) {
                                 Column {
                                     Text(
-                                        text = "QIBLA DIRECTION",
+                                        text = tr("QIBLA DIRECTION", "DIRECTION QIBLA", "اتجاه القبلة"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Text(
-                                        text = String.format(Locale.US, "%.1f° %s (True North)", qiblaBearing, qiblaCardinal),
+                                        text = String.format(Locale.US, "%.1f° %s", qiblaBearing, qiblaCardinal) +
+                                            " (${tr("True North", "Nord vrai", "الشمال الحقيقي")})",
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(
-                                        text = "DISTANCE TO KAABA",
+                                        text = tr("DISTANCE TO KAABA", "DISTANCE À LA KAABA", "المسافة للكعبة"),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -553,11 +575,13 @@ fun QiblaCompassSheet(
                             Text(
                                 text = String.format(
                                     Locale.US,
-                                    "Reference: %s, %s (%.4f°, %.4f°) · Magnetic declination %+.1f°",
+                                    "%s: %s, %s (%.4f°, %.4f°) · %s %+.1f°",
+                                    tr("Reference", "Référence", "المرجع"),
                                     prayerData.city,
                                     prayerData.country,
                                     prayerData.latitude,
                                     prayerData.longitude,
+                                    tr("Magnetic declination", "Déclinaison magnétique", "الانحراف المغناطيسي"),
                                     declination
                                 ),
                                 style = MaterialTheme.typography.bodySmall,
@@ -569,13 +593,17 @@ fun QiblaCompassSheet(
                             ) {
                                 Icon(Icons.Rounded.EditLocationAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Update Reference City")
+                                Text(tr("Update Reference City", "Changer la ville de référence", "تحديث المدينة المرجعية"))
                             }
                         }
                     }
 
                     Text(
-                        text = "Tip: Keep your device parallel to the ground and away from magnetic phone cases for highest accuracy.",
+                        text = tr(
+                            "Tip: Keep your device parallel to the ground and away from magnetic phone cases for highest accuracy.",
+                            "Astuce : Gardez votre appareil à plat et loin des coques magnétiques.",
+                            "نصيحة: حافظ على الجهاز مستوياً وبعيداً عن الأغطية المغناطيسية لأعلى دقة."
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
