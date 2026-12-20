@@ -1125,17 +1125,36 @@ class MasjidRepository(
         }
     }
 
+    suspend fun ensureMyProfileExists(defaultName: String, email: String, isAdmin: Boolean) {
+        val uid = auth.currentUser?.uid ?: return
+        val docRef = db.collection("users").document(uid)
+        val snap = runCatching { docRef.get().await() }.getOrNull()
+        if (snap == null || !snap.exists()) {
+            val role = if (isAdmin || isVerifiedAdminEmail(email, true)) "ADMIN" else "MEMBER"
+            val payload = mapOf(
+                "userId" to uid,
+                "displayName" to defaultName.trim().take(80).ifEmpty { "Community Member" },
+                "role" to role,
+                "householdSize" to 1L,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            runCatching { docRef.set(payload).await() }
+        }
+    }
+
     suspend fun updateMemberRole(targetUserId: String, newRole: MemberRole): Result<Unit> {
         val path = "users/$targetUserId"
         return try {
             requireUserId()
             require(targetUserId.isNotBlank()) { "Member ID is required." }
             db.collection("users").document(targetUserId)
-                .update(
+                .set(
                     mapOf(
                         "role" to newRole.name,
                         "updatedAt" to FieldValue.serverTimestamp()
-                    )
+                    ),
+                    com.google.firebase.firestore.SetOptions.merge()
                 ).await()
             if (newRole == MemberRole.ADMIN) {
                 db.collection("admins").document(targetUserId)
@@ -1144,7 +1163,8 @@ class MasjidRepository(
                             "uid" to targetUserId,
                             "title" to "Mosque Admin",
                             "createdAt" to FieldValue.serverTimestamp()
-                        )
+                        ),
+                        com.google.firebase.firestore.SetOptions.merge()
                     ).await()
             } else {
                 runCatching {

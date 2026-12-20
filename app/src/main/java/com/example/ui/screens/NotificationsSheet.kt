@@ -78,6 +78,7 @@ private enum class NotificationFilter { ALL, SOCIAL, FINANCE_IMAM, EVENTS }
 @Composable
 fun NotificationsSheet(
     viewModel: MasjidViewModel,
+    onNavigateNotification: ((AppNotification) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -264,6 +265,7 @@ fun NotificationsSheet(
                                     item = item,
                                     onMarkRead = {
                                         if (!item.read) viewModel.markNotificationRead(item.id)
+                                        onNavigateNotification?.invoke(item)
                                     },
                                     onDelete = { viewModel.deleteNotification(item.id) }
                                 )

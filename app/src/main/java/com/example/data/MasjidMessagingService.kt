@@ -54,11 +54,7 @@ class MasjidMessagingService : FirebaseMessagingService() {
             ?: data["body"]
             ?: return
 
-        val isPersonalDirectAlert = type == "ADMIN_APPROVAL" ||
-            type == "DONATION_STATUS" ||
-            type == "ADMIN_ALERT" ||
-            type == "ROLE_UPDATED" ||
-            type == "INTERNAL_NOTICE"
+        val isPersonalDirectAlert = isPersonalDirectAlertType(type)
 
         val channelId = when (data["channelId"]) {
             NotificationHelper.CHANNEL_PRAYERS -> NotificationHelper.CHANNEL_PRAYERS
@@ -66,21 +62,26 @@ class MasjidMessagingService : FirebaseMessagingService() {
             NotificationHelper.CHANNEL_ANNOUNCEMENTS -> NotificationHelper.CHANNEL_ANNOUNCEMENTS
             NotificationHelper.CHANNEL_SPIRITUAL -> NotificationHelper.CHANNEL_SPIRITUAL
             else -> when (type) {
-                "FEED_POST" -> NotificationHelper.CHANNEL_COMMUNITY
+                "FEED_POST", "POST_LIKE", "COMMENT_REPLY" -> NotificationHelper.CHANNEL_COMMUNITY
                 "PRAYER" -> NotificationHelper.CHANNEL_PRAYERS
                 else -> NotificationHelper.CHANNEL_ANNOUNCEMENTS
             }
         }
 
+        val refId = data["refId"].orEmpty()
+        val navTarget = data["navTarget"]?.takeIf { it.isNotBlank() }
+            ?: NotificationHelper.navTargetForType(type)
+
         val notifId = when (type) {
             "ADMIN_APPROVAL" -> 7001
             "ROLE_UPDATED" -> 7002
-            "INTERNAL_NOTICE" -> 7100 + (data["refId"] ?: title).hashCode().and(0x03FF)
-            "DONATION_STATUS" -> 8000 + (data["refId"] ?: title).hashCode().and(0x03FF)
-            "ADMIN_ALERT" -> 7200 + (data["refId"] ?: title).hashCode().and(0x03FF)
-            "ANNOUNCEMENT" -> 1000 + (data["refId"] ?: title).hashCode().and(0x0FFF)
-            "CAMPAIGN" -> 2000 + (data["refId"] ?: title).hashCode().and(0x0FFF)
-            "FEED_POST" -> 5000 + (data["refId"] ?: title).hashCode().and(0x0FFF)
+            "INTERNAL_NOTICE" -> 7100 + (refId.ifBlank { title }).hashCode().and(0x03FF)
+            "DONATION_STATUS" -> 8000 + (refId.ifBlank { title }).hashCode().and(0x03FF)
+            "ADMIN_ALERT", "IMAM_REQUEST" -> 7200 + (refId.ifBlank { title }).hashCode().and(0x03FF)
+            "IMAM_REPLY", "POST_LIKE", "COMMENT_REPLY" -> 9500 + (refId.ifBlank { title }).hashCode().and(0x03FF)
+            "ANNOUNCEMENT" -> 1000 + (refId.ifBlank { title }).hashCode().and(0x0FFF)
+            "CAMPAIGN" -> 2000 + (refId.ifBlank { title }).hashCode().and(0x0FFF)
+            "FEED_POST" -> 5000 + (refId.ifBlank { title }).hashCode().and(0x0FFF)
             else -> 6000 + (remoteMessage.messageId ?: title).hashCode().and(0x0FFF)
         }
 
@@ -96,12 +97,27 @@ class MasjidMessagingService : FirebaseMessagingService() {
                 channelId = channelId,
                 notificationId = notifId,
                 title = title,
-                body = body
+                body = body,
+                navTarget = navTarget,
+                navRefId = refId
             )
         }
     }
 
-    private companion object {
-        const val TAG = "MasjidMessagingService"
+    internal companion object {
+        private const val TAG = "MasjidMessagingService"
+
+        fun isPersonalDirectAlertType(type: String): Boolean = when (type.uppercase()) {
+            "ADMIN_APPROVAL",
+            "DONATION_STATUS",
+            "ADMIN_ALERT",
+            "ROLE_UPDATED",
+            "INTERNAL_NOTICE",
+            "IMAM_REPLY",
+            "IMAM_REQUEST",
+            "POST_LIKE",
+            "COMMENT_REPLY" -> true
+            else -> false
+        }
     }
 }

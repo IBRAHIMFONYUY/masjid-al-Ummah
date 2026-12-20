@@ -388,4 +388,44 @@ class RegressionFlowsTest {
         val externalUrl = "https://example.com/photo.jpg"
         assertEquals(externalUrl, MediaUtils.optimizeCloudinaryUrl(externalUrl))
     }
+
+    @Test
+    fun notificationDeepLinkingAndPersonalAlertFilters_workAccurately() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        // Personal alert filtering keeps Imam replies, social likes/replies, and donations unmuted
+        assertTrue(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("IMAM_REPLY"))
+        assertTrue(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("IMAM_REQUEST"))
+        assertTrue(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("POST_LIKE"))
+        assertTrue(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("COMMENT_REPLY"))
+        assertTrue(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("DONATION_STATUS"))
+        assertFalse(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("FEED_POST"))
+        assertFalse(com.example.data.MasjidMessagingService.isPersonalDirectAlertType("ANNOUNCEMENT"))
+
+        // Explicit PendingIntent deep-link parsing & clearing
+        val explicitIntent = Intent(context, MainActivity::class.java).apply {
+            putExtra(NotificationHelper.EXTRA_NAV_TARGET, NotificationHelper.NAV_TARGET_IMAM_INBOX)
+            putExtra(NotificationHelper.EXTRA_NAV_REF_ID, "req_42")
+        }
+        val parsedExplicit = NotificationHelper.parseDeepLink(explicitIntent)
+        assertNotNull(parsedExplicit)
+        assertEquals(NotificationHelper.NAV_TARGET_IMAM_INBOX, parsedExplicit?.target)
+        assertEquals("req_42", parsedExplicit?.refId)
+        NotificationHelper.clearDeepLinkExtras(explicitIntent)
+        assertNull(NotificationHelper.parseDeepLink(explicitIntent))
+
+        // Raw FCM killed-app launcher intent extras fallback (type + refId)
+        val fcmIntent = Intent(context, MainActivity::class.java).apply {
+            putExtra("type", "DONATION_STATUS")
+            putExtra("refId", "don_99")
+        }
+        val parsedFcm = NotificationHelper.parseDeepLink(fcmIntent)
+        assertEquals(NotificationHelper.NAV_TARGET_BAITUL_MAL, parsedFcm?.target)
+        assertEquals("don_99", parsedFcm?.refId)
+
+        assertEquals(NotificationHelper.NAV_TARGET_IMAM_INBOX, NotificationHelper.navTargetForType("IMAM_REQUEST"))
+        assertEquals(NotificationHelper.NAV_TARGET_FEED, NotificationHelper.navTargetForType("FEED_POST"))
+        assertEquals(NotificationHelper.NAV_TARGET_CALENDAR, NotificationHelper.navTargetForType("EVENT_REMINDER"))
+        assertEquals(NotificationHelper.NAV_TARGET_NOTIFICATIONS, NotificationHelper.navTargetForType("POST_LIKE"))
+    }
 }

@@ -306,11 +306,12 @@ exports.onImamRequestCreated = onDocumentCreated(
   { document: "users/{userId}/imamRequests/{requestId}", database: DATABASE_ID },
   async (event) => {
     const data = event.data?.data();
-    if (!data || data.status !== "PENDING") return;
+    if (!data || data.status !== "SUBMITTED") return;
+    const sender = data.anonymous ? "Anonymous Member" : (data.senderName || "A member");
     const title = "New Imam Q&A / Counseling Request";
-    const body = `${data.memberName || "A member"} asked: ${String(data.subject || "Private question").slice(0, 120)}`;
+    const body = `${sender} asked: ${String(data.subject || "Private question").slice(0, 120)}`;
     const meta = {
-      type: "ADMIN_ALERT",
+      type: "IMAM_REQUEST",
       refId: event.params.requestId,
       channelId: CHANNEL_ANNOUNCEMENTS,
     };

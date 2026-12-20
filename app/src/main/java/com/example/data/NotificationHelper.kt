@@ -40,6 +40,58 @@ object NotificationHelper {
     const val EXTRA_EVENT_WHEN = "extra_event_when"
     const val EXTRA_EVENT_LOCATION = "extra_event_location"
 
+    const val EXTRA_NAV_TARGET = "extra_nav_target"
+    const val EXTRA_NAV_REF_ID = "extra_nav_ref_id"
+
+    const val NAV_TARGET_HOME = "HOME"
+    const val NAV_TARGET_FEED = "FEED"
+    const val NAV_TARGET_PROGRAMS = "PROGRAMS"
+    const val NAV_TARGET_BAITUL_MAL = "BAITUL_MAL"
+    const val NAV_TARGET_MANAGE = "MANAGE"
+    const val NAV_TARGET_IMAM_INBOX = "IMAM_INBOX"
+    const val NAV_TARGET_CALENDAR = "CALENDAR"
+    const val NAV_TARGET_NOTIFICATIONS = "NOTIFICATIONS"
+
+    data class NotificationDeepLink(
+        val target: String,
+        val refId: String = "",
+        val eventId: Long = System.nanoTime()
+    )
+
+    fun navTargetForType(type: String): String = when (type.uppercase()) {
+        "IMAM_REPLY", "IMAM_REQUEST" -> NAV_TARGET_IMAM_INBOX
+        "FEED_POST" -> NAV_TARGET_FEED
+        "PROGRAM" -> NAV_TARGET_PROGRAMS
+        "DONATION_STATUS", "CAMPAIGN" -> NAV_TARGET_BAITUL_MAL
+        "EVENT_REMINDER" -> NAV_TARGET_CALENDAR
+        "ADMIN_ALERT", "ADMIN_APPROVAL" -> NAV_TARGET_MANAGE
+        "PRAYER", "JUMUAH", "ADHKAR", "DAWAH" -> NAV_TARGET_HOME
+        "POST_LIKE", "COMMENT_REPLY", "ANNOUNCEMENT", "INTERNAL_NOTICE", "ROLE_UPDATED", "SYSTEM" -> NAV_TARGET_NOTIFICATIONS
+        else -> NAV_TARGET_NOTIFICATIONS
+    }
+
+    fun parseDeepLink(intent: Intent?): NotificationDeepLink? {
+        if (intent == null) return null
+        val explicitTarget = intent.getStringExtra(EXTRA_NAV_TARGET)?.trim().orEmpty()
+        val fcmType = intent.getStringExtra("type")?.trim().orEmpty()
+        val target = when {
+            explicitTarget.isNotBlank() -> explicitTarget
+            fcmType.isNotBlank() -> navTargetForType(fcmType)
+            else -> return null
+        }
+        val refId = intent.getStringExtra(EXTRA_NAV_REF_ID)
+            ?: intent.getStringExtra("refId")
+            ?: ""
+        return NotificationDeepLink(target = target, refId = refId)
+    }
+
+    fun clearDeepLinkExtras(intent: Intent?) {
+        intent?.removeExtra(EXTRA_NAV_TARGET)
+        intent?.removeExtra(EXTRA_NAV_REF_ID)
+        intent?.removeExtra("type")
+        intent?.removeExtra("refId")
+    }
+
     private const val REQ_CODE_ADHKAR_MORNING = 4101
     private const val REQ_CODE_ADHKAR_EVENING = 4102
     private const val REQ_CODE_DAWAH = 4103
@@ -98,13 +150,19 @@ object NotificationHelper {
         channelId: String,
         notificationId: Int,
         title: String,
-        body: String
+        body: String,
+        navTarget: String = NAV_TARGET_NOTIFICATIONS,
+        navRefId: String = ""
     ) {
         ensureChannels(context)
         if (!hasNotificationPermission(context)) return
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_NAV_TARGET, navTarget)
+            if (navRefId.isNotBlank()) {
+                putExtra(EXTRA_NAV_REF_ID, navRefId)
+            }
         }
         val pendingOpen = PendingIntent.getActivity(
             context,

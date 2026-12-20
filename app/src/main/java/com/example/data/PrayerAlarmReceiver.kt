@@ -24,7 +24,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     channelId = NotificationHelper.CHANNEL_SPIRITUAL,
                     notificationId = 3201,
                     title = "Morning Adhkar · أذكار الصباح",
-                    body = body
+                    body = body,
+                    navTarget = NotificationHelper.NAV_TARGET_HOME
                 )
                 NotificationHelper.scheduleDailySpiritualAlarm(
                     context = context,
@@ -49,7 +50,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     channelId = NotificationHelper.CHANNEL_SPIRITUAL,
                     notificationId = 3202,
                     title = "Evening Adhkar · أذكار المساء",
-                    body = body
+                    body = body,
+                    navTarget = NotificationHelper.NAV_TARGET_HOME
                 )
                 NotificationHelper.scheduleDailySpiritualAlarm(
                     context = context,
@@ -67,7 +69,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     channelId = NotificationHelper.CHANNEL_SPIRITUAL,
                     notificationId = 3203,
                     title = "Daily Da'wah · ${dawah.title}",
-                    body = "${dawah.body} (${dawah.source})"
+                    body = "${dawah.body} (${dawah.source})",
+                    navTarget = NotificationHelper.NAV_TARGET_HOME
                 )
                 NotificationHelper.scheduleDailySpiritualAlarm(
                     context = context,
@@ -92,7 +95,9 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     channelId = NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                     notificationId = 6000 + eventId.hashCode().and(0x0FFF),
                     title = "Reminder: $title",
-                    body = body
+                    body = body,
+                    navTarget = NotificationHelper.NAV_TARGET_CALENDAR,
+                    navRefId = eventId
                 )
             }
             NotificationHelper.ALARM_TYPE_JUMUAH_REMINDER -> {
@@ -103,7 +108,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     channelId = NotificationHelper.CHANNEL_PRAYERS,
                     notificationId = 3105,
                     title = "Jumu'ah Khutbah in 30 Minutes · صلاة الجمعة",
-                    body = "Jumu'ah at $prayerTime · Arrive early for Sunnah, Surah Al-Kahf, and Khutbah."
+                    body = "Jumu'ah at $prayerTime · Arrive early for Sunnah, Surah Al-Kahf, and Khutbah.",
+                    navTarget = NotificationHelper.NAV_TARGET_HOME
                 )
                 NotificationHelper.scheduleJumuahReminder(
                     context = context,
@@ -133,7 +139,8 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     channelId = NotificationHelper.CHANNEL_PRAYERS,
                     notificationId = 3000 + prayerName.hashCode().and(0x0FFF),
                     title = title,
-                    body = body
+                    body = body,
+                    navTarget = NotificationHelper.NAV_TARGET_HOME
                 )
                 AdhanPlaybackService.startAdhan(
                     context = context,

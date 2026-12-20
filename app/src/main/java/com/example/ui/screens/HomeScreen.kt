@@ -157,6 +157,8 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeScreen(
     viewModel: MasjidViewModel,
+    pendingDeepLinkSheet: String? = null,
+    onDeepLinkSheetConsumed: () -> Unit = {},
     onOpenGemini: () -> Unit = {},
     onOpenBaitulMal: () -> Unit = {}
 ) {
@@ -193,6 +195,23 @@ fun HomeScreen(
     var showRamadanSheet by remember { mutableStateOf(false) }
     var showImamInboxSheet by remember { mutableStateOf(false) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(pendingDeepLinkSheet) {
+        when (pendingDeepLinkSheet) {
+            NotificationHelper.NAV_TARGET_IMAM_INBOX -> {
+                showImamInboxSheet = true
+                onDeepLinkSheetConsumed()
+            }
+            NotificationHelper.NAV_TARGET_CALENDAR -> {
+                showCalendarSheet = true
+                onDeepLinkSheetConsumed()
+            }
+            NotificationHelper.NAV_TARGET_NOTIFICATIONS -> {
+                showNotificationsSheet = true
+                onDeepLinkSheetConsumed()
+            }
+        }
+    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -759,6 +778,23 @@ fun HomeScreen(
     if (showNotificationsSheet) {
         NotificationsSheet(
             viewModel = viewModel,
+            onNavigateNotification = { item ->
+                when (com.example.data.AppNotificationType.safeValueOf(item.type)) {
+                    com.example.data.AppNotificationType.IMAM_REPLY -> {
+                        showNotificationsSheet = false
+                        showImamInboxSheet = true
+                    }
+                    com.example.data.AppNotificationType.EVENT_REMINDER -> {
+                        showNotificationsSheet = false
+                        showCalendarSheet = true
+                    }
+                    com.example.data.AppNotificationType.DONATION_STATUS -> {
+                        showNotificationsSheet = false
+                        onOpenBaitulMal()
+                    }
+                    else -> Unit
+                }
+            },
             onDismiss = { showNotificationsSheet = false }
         )
     }

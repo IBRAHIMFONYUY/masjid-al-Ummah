@@ -49,6 +49,7 @@ import com.example.data.LearningTrack
 import com.example.data.LivePrayerData
 import com.example.data.LocationHelper
 import com.example.data.MasjidGeminiService
+import com.example.data.MasjidMessagingService
 import com.example.data.MasjidRepository
 import com.example.data.MemberPrivateInfo
 import com.example.data.MemberProfile
@@ -209,6 +210,7 @@ class MasjidViewModel(
     private var seenOpenPostReports: MutableSet<String>? = null
     private var myDonationStatuses: MutableMap<String, String>? = null
     private var seenUserNotifications: MutableSet<String>? = null
+    private var seenStaffImamRequests: MutableSet<String>? = null
     private var lastObservedMyRequestStatus: String? = null
     private var hasObservedInitialMyRequest: Boolean = false
     private var lastObservedRole: MemberRole? = null
@@ -388,12 +390,21 @@ class MasjidViewModel(
         )
 
     init {
+        ensureMyProfileExists()
         startAdminApprovalWatcher()
         startConnectivityWatcher()
         startPrayerCountdownTicker()
         loadInitialPreferencesAndPrayers()
         startRealtimeNotificationWatchers()
         startPushTokenSyncWatcher()
+    }
+
+    private fun ensureMyProfileExists() {
+        viewModelScope.launch {
+            runCatching {
+                repository.ensureMyProfileExists(currentUserName, currentUserEmail, isSuperAdminEmail)
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -471,7 +482,9 @@ class MasjidViewModel(
                                 NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                                 7100 + newest.uid.hashCode().and(0x03FF),
                                 "New Admin Approval Request",
-                                "${newest.displayName} requested ${newest.requestedTitle} access."
+                                "${newest.displayName} requested ${newest.requestedTitle} access.",
+                                navTarget = NotificationHelper.NAV_TARGET_MANAGE,
+                                navRefId = newest.uid
                             )
                         }
                     }
@@ -558,11 +571,13 @@ class MasjidViewModel(
                         NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                         7002,
                         "Role Updated: ${role.label}",
-                        roleMsg
+                        roleMsg,
+                        navTarget = NotificationHelper.NAV_TARGET_MANAGE
                     )
                     // Reset role-scoped notification trackers when role shifts
                     seenInternalNotices = null
                     seenPendingDonations = null
+                    seenStaffImamRequests = null
                 }
                 lastObservedRole = role
 
@@ -612,7 +627,9 @@ class MasjidViewModel(
                                 NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                                 1000 + newest.id.hashCode().and(0x0FFF),
                                 "Official Announcement: ${newest.title}",
-                                newest.body.take(140)
+                                newest.body.take(140),
+                                navTarget = NotificationHelper.NAV_TARGET_HOME,
+                                navRefId = newest.id
                             )
                             launch {
                                 repository.createNotificationForUser(
@@ -648,7 +665,9 @@ class MasjidViewModel(
                                 NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                                 1500 + newest.id.hashCode().and(0x0FFF),
                                 "New Event: ${newest.title}",
-                                "${newest.dateLabel} · ${newest.location}".take(140)
+                                "${newest.dateLabel} · ${newest.location}".take(140),
+                                navTarget = NotificationHelper.NAV_TARGET_CALENDAR,
+                                navRefId = newest.id
                             )
                             launch {
                                 repository.createNotificationForUser(
@@ -684,7 +703,9 @@ class MasjidViewModel(
                                 NotificationHelper.CHANNEL_COMMUNITY,
                                 1800 + newest.id.hashCode().and(0x0FFF),
                                 "New Program: ${newest.title}",
-                                "${newest.schedule} · ${newest.instructor}".take(140)
+                                "${newest.schedule} · ${newest.instructor}".take(140),
+                                navTarget = NotificationHelper.NAV_TARGET_PROGRAMS,
+                                navRefId = newest.id
                             )
                             launch {
                                 repository.createNotificationForUser(
@@ -720,7 +741,9 @@ class MasjidViewModel(
                                 NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                                 2000 + newest.id.hashCode().and(0x0FFF),
                                 "New Baitul Mal Campaign: ${newest.title}",
-                                newest.description.take(140)
+                                newest.description.take(140),
+                                navTarget = NotificationHelper.NAV_TARGET_BAITUL_MAL,
+                                navRefId = newest.id
                             )
                             launch {
                                 repository.createNotificationForUser(
@@ -756,7 +779,9 @@ class MasjidViewModel(
                                 NotificationHelper.CHANNEL_COMMUNITY,
                                 5000 + newest.id.hashCode().and(0x0FFF),
                                 "${newest.authorName} posted in Masjidul Umar",
-                                newest.title.ifBlank { newest.content.take(120) }
+                                newest.title.ifBlank { newest.content.take(120) },
+                                navTarget = NotificationHelper.NAV_TARGET_FEED,
+                                navRefId = newest.id
                             )
                         }
                         seen.addAll(currentIds)
@@ -788,7 +813,9 @@ class MasjidViewModel(
                                     NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                                     8000 + d.id.hashCode().and(0x03FF),
                                     title,
-                                    body
+                                    body,
+                                    navTarget = NotificationHelper.NAV_TARGET_BAITUL_MAL,
+                                    navRefId = d.id
                                 )
                             }
                         }
@@ -814,7 +841,9 @@ class MasjidViewModel(
                             NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                             7100 + newest.id.hashCode().and(0x03FF),
                             "$aud Notice: ${newest.title}",
-                            newest.body.take(140)
+                            newest.body.take(140),
+                            navTarget = NotificationHelper.NAV_TARGET_MANAGE,
+                            navRefId = newest.id
                         )
                     }
                     seen.addAll(currentIds)
@@ -844,7 +873,40 @@ class MasjidViewModel(
                             NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                             8500 + newest.id.hashCode().and(0x03FF),
                             "New Donation Receipt Submitted",
-                            "${newest.donorName} sent a ${PaymentMethod.safeValueOf(newest.paymentMethod).shortLabel} receipt for review."
+                            "${newest.donorName} sent a ${PaymentMethod.safeValueOf(newest.paymentMethod).shortLabel} receipt for review.",
+                            navTarget = NotificationHelper.NAV_TARGET_MANAGE,
+                            navRefId = newest.id
+                        )
+                    }
+                    seen.addAll(currentIds)
+                }
+            }
+        }
+
+        // Notify Educators & Admins in real time (Spark-plan compatible) when a new Imam Q&A / Counseling request arrives
+        viewModelScope.launch {
+            combine(currentUserRole, adminAccessFlow) { role, isAdmin ->
+                isAdmin || role == MemberRole.EDUCATOR || role == MemberRole.ADMIN
+            }.flatMapLatest { isStaff ->
+                if (isStaff) repository.observeAllImamRequestsForStaff() else flowOf(emptyList())
+            }.catch { }.collect { list ->
+                val isStaff = adminAccess || currentUserRole.value == MemberRole.EDUCATOR || currentUserRole.value == MemberRole.ADMIN
+                val submitted = list.filter { it.status == ImamRequestStatus.SUBMITTED.name }
+                val currentIds = submitted.map { it.id }.toMutableSet()
+                val seen = seenStaffImamRequests
+                if (seen == null) {
+                    if (isStaff) seenStaffImamRequests = currentIds
+                } else {
+                    submitted.firstOrNull { it.id !in seen && it.userId != currentUserId }?.let { newest ->
+                        val sender = if (newest.anonymous) "Anonymous Member" else newest.senderName.ifBlank { "A member" }
+                        NotificationHelper.showNotification(
+                            ctx,
+                            NotificationHelper.CHANNEL_ANNOUNCEMENTS,
+                            8800 + newest.id.hashCode().and(0x03FF),
+                            "New Imam Q&A / Counseling Request",
+                            "$sender asked: ${newest.subject.take(120)}",
+                            navTarget = NotificationHelper.NAV_TARGET_IMAM_INBOX,
+                            navRefId = newest.id
                         )
                     }
                     seen.addAll(currentIds)
@@ -869,7 +931,9 @@ class MasjidViewModel(
                             NotificationHelper.CHANNEL_ANNOUNCEMENTS,
                             9000 + newest.id.hashCode().and(0x03FF),
                             "Post Reported for Moderation",
-                            "${newest.reporterName} flagged a post (${PostReportReason.safeValueOf(newest.reason).label})."
+                            "${newest.reporterName} flagged a post (${PostReportReason.safeValueOf(newest.reason).label}).",
+                            navTarget = NotificationHelper.NAV_TARGET_MANAGE,
+                            navRefId = newest.id
                         )
                     }
                     seen.addAll(currentIds)
@@ -886,24 +950,27 @@ class MasjidViewModel(
                     val seen = seenUserNotifications
                     if (seen == null) {
                         seenUserNotifications = currentIds
-                    } else if (_feedAlertsEnabled.value) {
+                    } else {
                         items.firstOrNull { !it.read && it.id !in seen }?.let { newest ->
                             val type = AppNotificationType.safeValueOf(newest.type)
-                            val channel = if (type == AppNotificationType.DONATION_STATUS || type == AppNotificationType.IMAM_REPLY) {
-                                NotificationHelper.CHANNEL_ANNOUNCEMENTS
-                            } else {
-                                NotificationHelper.CHANNEL_COMMUNITY
+                            val isPersonalAlert = MasjidMessagingService.isPersonalDirectAlertType(newest.type)
+                            if (isPersonalAlert || _feedAlertsEnabled.value) {
+                                val channel = if (type == AppNotificationType.DONATION_STATUS || type == AppNotificationType.IMAM_REPLY) {
+                                    NotificationHelper.CHANNEL_ANNOUNCEMENTS
+                                } else {
+                                    NotificationHelper.CHANNEL_COMMUNITY
+                                }
+                                NotificationHelper.showNotification(
+                                    ctx,
+                                    channel,
+                                    9500 + newest.id.hashCode().and(0x03FF),
+                                    newest.title,
+                                    newest.body.take(150),
+                                    navTarget = NotificationHelper.navTargetForType(newest.type),
+                                    navRefId = newest.targetRefId.ifBlank { newest.id }
+                                )
                             }
-                            NotificationHelper.showNotification(
-                                ctx,
-                                channel,
-                                9500 + newest.id.hashCode().and(0x03FF),
-                                newest.title,
-                                newest.body.take(150)
-                            )
                         }
-                        seen.addAll(currentIds)
-                    } else {
                         seen.addAll(currentIds)
                     }
                 }

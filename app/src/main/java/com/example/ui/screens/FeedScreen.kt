@@ -795,9 +795,16 @@ private fun FeedPostCard(
     val canReport = !isAuthor
     val mediaType = FeedMediaType.safeValueOf(post.mediaType)
     val postCategory = FeedCategory.safeValueOf(post.category)
-    val base64Bitmap = remember(post.imageBase64) {
-        if (post.imageBase64.isNotBlank()) MediaUtils.decodeBase64ToBitmap(post.imageBase64) else null
+    val base64Bitmap by androidx.compose.runtime.produceState<android.graphics.Bitmap?>(initialValue = null, post.imageBase64) {
+        value = if (post.imageBase64.isNotBlank()) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                MediaUtils.decodeBase64ToBitmap(post.imageBase64)
+            }
+        } else {
+            null
+        }
     }
+    val bmp = base64Bitmap
 
     var isExpanded by remember(post.id) { mutableStateOf(false) }
     var showDoubleTapHeart by remember(post.id) { mutableStateOf(false) }
@@ -1028,9 +1035,9 @@ private fun FeedPostCard(
                                 .testTag("play_video_${post.id}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (base64Bitmap != null) {
+                            if (bmp != null) {
                                 Image(
-                                    bitmap = base64Bitmap.asImageBitmap(),
+                                    bitmap = bmp.asImageBitmap(),
                                     contentDescription = post.title.ifBlank { tr("Video preview", "Aperçu vidéo", "معاينة الفيديو") },
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize()
@@ -1083,7 +1090,7 @@ private fun FeedPostCard(
                             }
                         }
                     }
-                    base64Bitmap != null -> {
+                    bmp != null -> {
                         Spacer(modifier = Modifier.height(10.dp))
                         Box(
                             modifier = Modifier
@@ -1102,7 +1109,7 @@ private fun FeedPostCard(
                                 .testTag("open_image_${post.id}")
                         ) {
                             Image(
-                                bitmap = base64Bitmap.asImageBitmap(),
+                                bitmap = bmp.asImageBitmap(),
                                 contentDescription = post.title.ifBlank { tr("Community photo — tap to expand", "Photo — appuyez pour agrandir", "صورة المجتمع — اضغط للتكبير") },
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxWidth()

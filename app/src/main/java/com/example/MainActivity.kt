@@ -92,9 +92,15 @@ import com.example.ui.screens.ManageScreen
 import com.example.ui.screens.PendingAdminScreen
 import com.example.ui.screens.ProgramsScreen
 import com.example.ui.theme.MasjidUmarTheme
+import com.example.data.AppNotification
+import com.example.data.AppNotificationType
+import com.example.ui.screens.NotificationsSheet
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class MasjidTab(
@@ -112,15 +118,25 @@ enum class MasjidTab(
 }
 
 class MainActivity : ComponentActivity() {
+    private val notificationDeepLinkFlow =
+        MutableStateFlow<NotificationHelper.NotificationDeepLink?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Initialize Firebase App Check before Compose UI, ViewModels, or Firebase API calls.
         configureAppCheck(this, intent)
         NotificationHelper.ensureChannels(this)
+        NotificationHelper.parseDeepLink(intent)?.let {
+            notificationDeepLinkFlow.value = it
+            NotificationHelper.clearDeepLinkExtras(intent)
+        }
         enableEdgeToEdge()
         setContent {
             MasjidUmarTheme {
-                MasjidUmarApp()
+                MasjidUmarApp(
+                    deepLinkFlow = notificationDeepLinkFlow.asStateFlow(),
+                    onDeepLinkConsumed = { notificationDeepLinkFlow.value = null }
+                )
             }
         }
     }
@@ -129,17 +145,25 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         configureAppCheck(this, intent)
+        NotificationHelper.parseDeepLink(intent)?.let {
+            notificationDeepLinkFlow.value = it
+            NotificationHelper.clearDeepLinkExtras(intent)
+        }
     }
 }
 
 @Composable
-fun MasjidUmarApp() {
+fun MasjidUmarApp(
+    deepLinkFlow: StateFlow<NotificationHelper.NotificationDeepLink?> = MutableStateFlow(null),
+    onDeepLinkConsumed: () -> Unit = {}
+) {
     val baseContext = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefsService = remember(baseContext) { PrayerTimesService(baseContext.applicationContext) }
     var appLanguage by remember { mutableStateOf(AppLanguage.SYSTEM) }
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var requestedPortal by remember { mutableStateOf<LoginRolePortal?>(null) }
+    val pendingDeepLink by deepLinkFlow.collectAsStateWithLifecycle()
 
     LaunchedEffect(prefsService) {
         appLanguage = prefsService.getAppLanguage()
@@ -211,6 +235,8 @@ fun MasjidUmarApp() {
                     currentUserId = uid,
                     requestedPortal = requestedPortal,
                     currentLanguage = appLanguage,
+                    pendingDeepLink = pendingDeepLink,
+                    onDeepLinkConsumed = onDeepLinkConsumed,
                     onLanguageChanged = handleLanguageChange,
                     onPortalNoticeConsumed = { requestedPortal = null },
                     onSignedOut = {
@@ -228,6 +254,8 @@ private fun AuthenticatedMasjidShell(
     currentUserId: String,
     requestedPortal: LoginRolePortal?,
     currentLanguage: AppLanguage,
+    pendingDeepLink: NotificationHelper.NotificationDeepLink?,
+    onDeepLinkConsumed: () -> Unit,
     onLanguageChanged: (AppLanguage) -> Unit,
     onPortalNoticeConsumed: () -> Unit,
     onSignedOut: () -> Unit
@@ -250,7 +278,49 @@ private fun AuthenticatedMasjidShell(
     var bypassAdminGate by remember { mutableStateOf(false) }
     var selectedTab by remember { mutableStateOf(MasjidTab.HOME) }
     var showGeminiSheet by remember { mutableStateOf(false) }
+    var showDeepLinkNotificationsSheet by remember { mutableStateOf(false) }
+    var pendingHomeDeepLinkSheet by remember { mutableStateOf<String?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(pendingDeepLink?.eventId) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        when (link.target) {
+            NotificationHelper.NAV_TARGET_FEED -> {
+                selectedTab = MasjidTab.FEED
+                showDeepLinkNotificationsSheet = false
+            }
+            NotificationHelper.NAV_TARGET_PROGRAMS -> {
+                selectedTab = MasjidTab.PROGRAMS
+                showDeepLinkNotificationsSheet = false
+            }
+            NotificationHelper.NAV_TARGET_BAITUL_MAL -> {
+                selectedTab = MasjidTab.BAITUL_MAL
+                showDeepLinkNotificationsSheet = false
+            }
+            NotificationHelper.NAV_TARGET_MANAGE -> {
+                selectedTab = MasjidTab.MANAGE
+                showDeepLinkNotificationsSheet = false
+            }
+            NotificationHelper.NAV_TARGET_HOME -> {
+                selectedTab = MasjidTab.HOME
+                showDeepLinkNotificationsSheet = false
+            }
+            NotificationHelper.NAV_TARGET_IMAM_INBOX -> {
+                selectedTab = MasjidTab.HOME
+                showDeepLinkNotificationsSheet = false
+                pendingHomeDeepLinkSheet = NotificationHelper.NAV_TARGET_IMAM_INBOX
+            }
+            NotificationHelper.NAV_TARGET_CALENDAR -> {
+                selectedTab = MasjidTab.HOME
+                showDeepLinkNotificationsSheet = false
+                pendingHomeDeepLinkSheet = NotificationHelper.NAV_TARGET_CALENDAR
+            }
+            NotificationHelper.NAV_TARGET_NOTIFICATIONS -> {
+                showDeepLinkNotificationsSheet = true
+            }
+        }
+        onDeepLinkConsumed()
+    }
 
     val view = LocalView.current
     val darkTheme = isSystemInDarkTheme()
@@ -442,6 +512,8 @@ private fun AuthenticatedMasjidShell(
                             when (tab) {
                                 MasjidTab.HOME -> HomeScreen(
                                     viewModel = viewModel,
+                                    pendingDeepLinkSheet = pendingHomeDeepLinkSheet,
+                                    onDeepLinkSheetConsumed = { pendingHomeDeepLinkSheet = null },
                                     onOpenGemini = { showGeminiSheet = true },
                                     onOpenBaitulMal = { selectedTab = MasjidTab.BAITUL_MAL }
                                 )
@@ -467,6 +539,31 @@ private fun AuthenticatedMasjidShell(
                 }
             }
         }
+    }
+
+    if (showDeepLinkNotificationsSheet) {
+        NotificationsSheet(
+            viewModel = viewModel,
+            onNavigateNotification = { item ->
+                showDeepLinkNotificationsSheet = false
+                when (AppNotificationType.safeValueOf(item.type)) {
+                    AppNotificationType.POST_LIKE,
+                    AppNotificationType.COMMENT_REPLY -> selectedTab = MasjidTab.FEED
+                    AppNotificationType.DONATION_STATUS -> selectedTab = MasjidTab.BAITUL_MAL
+                    AppNotificationType.IMAM_REPLY -> {
+                        selectedTab = MasjidTab.HOME
+                        pendingHomeDeepLinkSheet = NotificationHelper.NAV_TARGET_IMAM_INBOX
+                    }
+                    AppNotificationType.EVENT_REMINDER -> {
+                        selectedTab = MasjidTab.HOME
+                        pendingHomeDeepLinkSheet = NotificationHelper.NAV_TARGET_CALENDAR
+                    }
+                    AppNotificationType.ANNOUNCEMENT,
+                    AppNotificationType.SYSTEM -> selectedTab = MasjidTab.HOME
+                }
+            },
+            onDismiss = { showDeepLinkNotificationsSheet = false }
+        )
     }
 
     if (showGeminiSheet) {

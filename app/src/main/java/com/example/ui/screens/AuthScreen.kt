@@ -95,15 +95,6 @@ fun AuthScreen(
         label = "portal_accent"
     )
 
-    LaunchedEffect(authContext) {
-        attemptAutoSignIn(
-            context = authContext,
-            credentialManager = credentialManager,
-            onAuthSuccess = { onAuthSuccess(selectedPortal) },
-            onUnauthenticated = {},
-            scope = scope
-        )
-    }
 
     Box(
         modifier = Modifier
